@@ -1,6 +1,7 @@
 package pt.walintel.ui.settings
 
 import android.app.Application
+import android.os.Looper
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -36,6 +37,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import pt.walintel.core.rules.CategoryType
 import pt.walintel.core.tips.TipThresholds
@@ -145,8 +147,12 @@ class TipSettingsTest {
         waitForText(tip)
         compose.onAllNodes(hasContentDescription("Dispensar a dica"))[0].performScrollTo().performClick()
         compose.waitUntilDoesNotExist(hasText(tip), timeoutMillis = 5_000)
-        // Until the analysis itself has left it out.
-        compose.waitUntil(5_000) { analysis.state.value.analysis?.tips.orEmpty().none { it.key.startsWith("budget:") } }
+        // Until the analysis itself has left it out. Its new state arrives through the main looper,
+        // which compose.waitUntil does not run by itself: idle it on every check.
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            analysis.state.value.analysis?.tips.orEmpty().none { it.key.startsWith("budget:") }
+        }
         compose.waitForIdle()
 
         viewModel.resetTips()

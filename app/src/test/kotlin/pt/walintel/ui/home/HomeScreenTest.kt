@@ -1,6 +1,7 @@
 package pt.walintel.ui.home
 
 import android.app.Application
+import android.os.Looper
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -28,6 +29,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import pt.walintel.data.BudgetRepository
 import pt.walintel.data.TestClock
@@ -227,8 +229,12 @@ class HomeScreenTest {
         waitFor(text)
         compose.onNodeWithContentDescription("Dispensar a dica").performScrollTo().performClick()
         compose.waitUntilDoesNotExist(hasText(text), timeoutMillis = 5_000)
-        // Until the analysis itself has left it out.
-        compose.waitUntil(5_000) { viewModel.state.value.pages.values.none { it.tip?.key?.startsWith("budget:") == true } }
+        // Until the analysis itself has left it out. Its new state arrives through the main looper,
+        // which compose.waitUntil does not run by itself: idle it on every check.
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            viewModel.state.value.pages.values.none { it.tip?.key?.startsWith("budget:") == true }
+        }
         compose.waitForIdle()
 
         runBlocking { TipRepository(db.dismissedTipDao(), TestClock).resetAll() }
