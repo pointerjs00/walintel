@@ -1,0 +1,547 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="app_name">WalIntel</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Início</string>
+    <string name="nav_transactions">Movimentos</string>
+    <string name="nav_analysis">Análise</string>
+    <string name="settings_title">Definições</string>
+    <string name="action_back">Voltar</string>
+    <string name="action_import">Importar</string>
+
+    <!-- Análise -->
+    <string name="analysis_failed">Não consegui calcular a análise. Tenta outra vez daqui a pouco.</string>
+    <string name="analysis_tips">Dicas</string>
+    <plurals name="analysis_tips_show_all">
+        <item quantity="one">Ver todas (%d)</item>
+        <item quantity="other">Ver todas (%d)</item>
+    </plurals>
+    <string name="analysis_months">Últimos 6 meses</string>
+    <string name="analysis_merchants">Onde gastas mais</string>
+    <plurals name="analysis_merchant_visits">
+        <item quantity="one">%1$d visita · média %2$s</item>
+        <item quantity="other">%1$d visitas · média %2$s</item>
+    </plurals>
+    <string name="analysis_merchant_open">Ver os movimentos</string>
+    <string name="analysis_small">Pequenos gastos</string>
+    <string name="analysis_small_limit">Compras até %s</string>
+    <plurals name="analysis_small_count">
+        <item quantity="one">%d compra</item>
+        <item quantity="other">%d compras</item>
+    </plurals>
+    <string name="analysis_small_projection">A este ritmo dá %s por ano.</string>
+    <string name="analysis_recurring">Pagamentos fixos</string>
+    <string name="analysis_recurring_confirmed">Confirmados</string>
+    <string name="analysis_recurring_candidates">Parecem fixos</string>
+    <string name="analysis_recurring_total">%1$s por mês, ou seja %2$s por ano</string>
+    <string name="analysis_recurring_monthly">%s por mês</string>
+    <string name="analysis_recurring_rise">+%d%%</string>
+    <string name="analysis_recurring_rise_description">Subiu %d%%</string>
+    <string name="analysis_recurring_confirm">Confirmar</string>
+    <string name="analysis_recurring_ignore">Ignorar</string>
+    <string name="analysis_recurring_show_ignored">Ver ignorados</string>
+    <string name="analysis_recurring_hide_ignored">Esconder ignorados</string>
+    <string name="analysis_recurring_reactivate">Reativar</string>
+    <string name="analysis_recurring_confirm_description">Confirmar %s</string>
+    <string name="analysis_recurring_ignore_description">Ignorar %s</string>
+    <string name="analysis_recurring_reactivate_description">Reativar %s</string>
+    <string name="analysis_refunds">Recebido de pessoas</string>
+    <string name="analysis_refunds_linked">Reembolsos ligados</string>
+    <plurals name="analysis_refunds_to_link">
+        <item quantity="one">%d por ligar</item>
+        <item quantity="other">%d por ligar</item>
+    </plurals>
+    <string name="analysis_weekday">Por dia da semana</string>
+    <string name="analysis_weekday_average">Média dos últimos 3 meses</string>
+    <string name="analysis_weekday_average_since">Média desde %s</string>
+    <string name="analysis_recap_link">Ver o resumo de %s</string>
+    <string name="analysis_weekday_calendar">Cada dia de %s</string>
+    <string name="analysis_balance">Saldo ao longo do tempo</string>
+    <string name="analysis_betting">Apostas</string>
+    <string name="analysis_betting_month">Este mês</string>
+    <string name="analysis_betting_all_time">Desde sempre</string>
+    <string name="analysis_betting_deposited">Depositado</string>
+    <string name="analysis_betting_withdrawn">Levantado</string>
+    <string name="analysis_betting_net">Líquido</string>
+    <string name="analysis_betting_description">%1$s: este mês %2$s, desde sempre %3$s</string>
+
+    <!-- Resumo do mês -->
+    <string name="recap_title">Resumo do mês</string>
+    <string name="recap_of_month">Resumo de %s</string>
+    <string name="recap_notification_totals">%1$s: entrou %2$s, saiu %3$s, sobrou %4$s.</string>
+    <string name="recap_notification_rise">Maior subida: %1$s (+%2$d%%).</string>
+    <string name="recap_needs_import">Importa o extrato para fechar %s.</string>
+    <string name="recap_close">Fechar</string>
+    <string name="recap_next">Seguinte</string>
+    <string name="recap_see_analysis">Ver a análise</string>
+    <string name="recap_page">Cartão %1$d de %2$d</string>
+    <string name="recap_totals_title">Como correu %s</string>
+    <string name="recap_no_movements">Ainda não há movimentos de %s.</string>
+    <string name="recap_saved">Sobrou</string>
+    <string name="recap_rise_title">A maior subida</string>
+    <string name="recap_rise_percent">+%d%%</string>
+    <string name="recap_rise_detail">Gastaste %1$s, mais %2$d%% do que em %3$s.</string>
+    <string name="recap_rise_none">Nenhuma subida a destacar em relação a %s.</string>
+    <string name="recap_rise_no_previous">Sem movimentos de %s, não há com que comparar.</string>
+    <string name="recap_rise_incomplete">%s não está completo, não há com que comparar.</string>
+    <string name="recap_top_title">Onde mais gastaste</string>
+    <string name="recap_top_share">%1$d%% de tudo o que saiu em %2$s.</string>
+    <string name="recap_top_uncategorized">As despesas de %s ainda não têm categoria.</string>
+    <string name="recap_top_none">Sem despesas em %s.</string>
+    <string name="recap_habits_title">Pequenos e fixos</string>
+    <string name="recap_small_none">Nenhuma compra até %1$s em %2$s.</string>
+    <plurals name="recap_small_detail">
+        <item quantity="one">%1$d compra até %2$s.</item>
+        <item quantity="other">%1$d compras até %2$s.</item>
+    </plurals>
+    <plurals name="recap_fixed_detail">
+        <item quantity="one">%d pagamento confirmado, por mês.</item>
+        <item quantity="other">%d pagamentos confirmados, por mês.</item>
+    </plurals>
+    <string name="recap_fixed_none">Ainda não há pagamentos fixos detetados.</string>
+    <plurals name="recap_fixed_unconfirmed">
+        <item quantity="one">%d pagamento parece fixo. Confirma-o na Análise.</item>
+        <item quantity="other">%d pagamentos parecem fixos. Confirma-os na Análise.</item>
+    </plurals>
+    <string name="recap_permission_card">Recebe o resumo do mês no dia 1</string>
+    <string name="recap_permission_enable">Ativar</string>
+    <string name="recap_permission_dismiss">Dispensar o cartão</string>
+
+    <!-- Início -->
+    <string name="home_previous_month">Mês anterior</string>
+    <string name="home_next_month">Mês seguinte</string>
+    <string name="home_balance">Saldo da conta · a %s</string>
+    <string name="home_in">Entrou</string>
+    <string name="home_out">Saiu</string>
+    <string name="home_left">Sobrou</string>
+    <string name="home_saved">%d%% poupado</string>
+    <string name="home_overspent">Gastaste mais do que entrou</string>
+    <plurals name="home_uncategorized">
+        <item quantity="one">%d por classificar</item>
+        <item quantity="other">%d por classificar</item>
+    </plurals>
+    <string name="home_by_category">Por categoria</string>
+    <string name="home_uncategorized_bar">Por classificar</string>
+    <string name="home_other_categories">Outras</string>
+    <!-- One bar for screen readers: category, amount, share of what went out. -->
+    <string name="home_bar_description">%1$s, %2$s, %3$d%%</string>
+    <string name="home_bar_description_no_share">%1$s, %2$s</string>
+    <string name="home_open_movements">Ver os movimentos</string>
+    <string name="home_empty_title">Importa o primeiro extrato</string>
+    <string name="home_empty_text">No site ou na app do banco, exporta os movimentos em Excel e abre o ficheiro com a WalIntel, ou escolhe-o aqui.</string>
+    <string name="home_empty_action">Escolher ficheiro</string>
+    <string name="home_empty_month">Sem movimentos em %s.</string>
+    <string name="home_empty_month_text">Importa o extrato desse mês para o veres aqui.</string>
+    <!-- The same bar with the average of earlier months. -->
+    <string name="home_bar_description_average">%1$s, %2$s, %3$d%%, média %4$s</string>
+    <string name="home_bar_description_no_share_average">%1$s, %2$s, média %3$s</string>
+    <string name="home_open_category">Ver a categoria</string>
+    <string name="home_pace_title">Ritmo do mês</string>
+    <string name="home_pace_less">Dia %1$d: gastaste %2$s, %3$d%% menos do que em %4$s até ao mesmo dia.</string>
+    <string name="home_pace_more">Dia %1$d: gastaste %2$s, %3$d%% mais do que em %4$s até ao mesmo dia.</string>
+    <string name="home_pace_same">Dia %1$d: gastaste %2$s, o mesmo que em %3$s até ao mesmo dia.</string>
+    <string name="home_pace_alone">Dia %1$d: gastaste %2$s.</string>
+    <string name="home_budgets_title">Orçamentos</string>
+    <!-- Spent of the monthly limit. -->
+    <string name="home_budget_amount">%1$s de %2$s</string>
+    <string name="home_budget_description">%1$s, %2$s de %3$s</string>
+    <string name="home_budget_near">Perto do limite</string>
+    <string name="home_budget_at_limit">No limite</string>
+    <string name="home_budget_over">Acima do limite</string>
+
+    <!-- Tips -->
+    <string name="tip_label">Dica</string>
+    <string name="tip_view">Ver</string>
+    <string name="tip_dismiss">Dispensar a dica</string>
+    <plurals name="tip_pace_previous">
+        <item quantity="one">Em %1$s já gastaste %2$s, mais do que em todo o mês de %3$s (%4$s), e ainda falta %5$d dia.</item>
+        <item quantity="other">Em %1$s já gastaste %2$s, mais do que em todo o mês de %3$s (%4$s), e ainda faltam %5$d dias.</item>
+    </plurals>
+    <!-- On the last day of the month nothing is left to say about the days. -->
+    <string name="tip_pace_previous_last_day">Em %1$s já gastaste %2$s, mais do que em todo o mês de %3$s (%4$s).</string>
+    <plurals name="tip_pace_average">
+        <item quantity="one">Em %1$s já gastaste %2$s, acima da tua média de %3$s, e ainda falta %4$d dia.</item>
+        <item quantity="other">Em %1$s já gastaste %2$s, acima da tua média de %3$s, e ainda faltam %4$d dias.</item>
+    </plurals>
+    <string name="tip_pace_average_last_day">Em %1$s já gastaste %2$s, acima da tua média de %3$s.</string>
+    <string name="tip_budget_warning">Já usaste %1$d%% do orçamento de %2$s (%3$s de %4$s).</string>
+    <string name="tip_budget_over">Passaste o orçamento de %1$s: %2$s de %3$s.</string>
+    <string name="tip_budget_at_limit">Chegaste ao orçamento de %1$s: %2$s.</string>
+    <string name="tip_recurring_rise">%1$s subiu de %2$s para %3$s por mês (+%4$d%%).</string>
+    <plurals name="tip_recurring_summary">
+        <item quantity="one">Tens %1$d pagamento fixo: %2$s por ano.</item>
+        <item quantity="other">Tens %1$d pagamentos fixos: %2$s por ano.</item>
+    </plurals>
+    <!-- «Ao sábado», «Ao domingo»; «À segunda-feira» … «À sexta-feira». -->
+    <string name="tip_weekday_masculine">Ao %1$s gastas %2$s vezes mais do que nos outros dias.</string>
+    <string name="tip_weekday_feminine">À %1$s gastas %2$s vezes mais do que nos outros dias.</string>
+    <string name="tip_small_spends">Os pequenos gastos deste mês somam %1$s. A este ritmo, %2$s por ano.</string>
+    <string name="tip_betting">Apostas este mês: %1$s. Desde sempre: %2$s.</string>
+
+    <!-- Category detail -->
+    <string name="category_detail_average">Média: %s</string>
+    <string name="category_detail_budget">Orçamento: %1$s de %2$s</string>
+    <string name="category_detail_set_budget">Definir orçamento</string>
+    <string name="category_detail_edit_budget">Mudar o orçamento</string>
+    <plurals name="category_detail_movements">
+        <item quantity="one">%1$d movimento em %2$s</item>
+        <item quantity="other">%1$d movimentos em %2$s</item>
+    </plurals>
+    <string name="category_detail_no_movements">Sem movimentos nesta categoria em %s.</string>
+    <string name="category_detail_see_all">Ver todos em Movimentos</string>
+    <!-- One month of the category's chart: «Novembro 2026: 32,00 €». -->
+    <string name="chart_months_single_bar">%1$s: %2$s</string>
+
+    <!-- Budget sheet (category detail and category editor) -->
+    <string name="budget_title">Orçamento mensal</string>
+    <string name="budget_amount">Limite por mês</string>
+    <string name="budget_currency" translatable="false">€</string>
+    <string name="budget_error">Escreve um valor maior que zero.</string>
+    <string name="budget_remove">Remover orçamento</string>
+    <string name="budget_none">Sem orçamento</string>
+
+    <!-- Design catalog (screenshots of the design system) -->
+    <string name="catalog_title">Sistema de design</string>
+    <string name="catalog_colors">Cores</string>
+    <string name="catalog_brand">Marca</string>
+    <string name="catalog_surfaces">Superfícies</string>
+    <string name="catalog_semantic">Entrou · Saiu · Aviso</string>
+    <string name="catalog_categories">Categorias</string>
+    <string name="catalog_typography">Tipografia</string>
+    <string name="catalog_type_display">Dezembro 2026</string>
+    <string name="catalog_type_title">Por categoria</string>
+    <string name="catalog_type_body">Importa o extrato do banco e vê para onde vai o teu dinheiro.</string>
+    <string name="catalog_type_label">Saldo da conta · a 29 nov</string>
+    <string name="catalog_amounts">Valores</string>
+    <string name="catalog_avatars">Avatares</string>
+    <string name="catalog_buttons">Botões</string>
+    <string name="catalog_empty">Estado vazio</string>
+    <string name="catalog_empty_title">Ainda não há movimentos</string>
+    <string name="catalog_empty_text">Importa um extrato para começar.</string>
+    <string name="catalog_nav">Navegação</string>
+    <string name="catalog_charts">Gráficos</string>
+    <string name="catalog_chart_pace">Ritmo do mês</string>
+    <string name="catalog_chart_months">Últimos 6 meses</string>
+    <string name="catalog_chart_balance">Saldo</string>
+    <string name="catalog_chart_weekday">Por dia da semana</string>
+    <string name="catalog_chart_calendar">Calendário</string>
+
+    <!-- Charts of the analysis. Each description is what a screen reader says for the chart. -->
+    <string name="chart_this_month">Este mês</string>
+    <string name="chart_previous_month">Mês anterior</string>
+    <string name="chart_pace_description">Ritmo do mês: dia %1$d, gastaste %2$s; no mês anterior, %3$s até ao mesmo dia.</string>
+    <string name="chart_pace_description_no_previous">Ritmo do mês: dia %1$d, gastaste %2$s.</string>
+    <string name="chart_pace_empty">Ritmo do mês: ainda sem gastos.</string>
+    <string name="chart_months_bar">%1$s: saíram %2$s, entraram %3$s</string>
+    <string name="chart_months_open">Ver o mês</string>
+    <plurals name="chart_months_description">
+        <item quantity="one">Último mês</item>
+        <item quantity="other">Últimos %d meses</item>
+    </plurals>
+    <string name="chart_balance_description">Saldo de %1$s a %2$s: mínimo %3$s a %4$s, máximo %5$s a %6$s, no fim %7$s.</string>
+    <string name="chart_balance_empty">Saldo: ainda sem dados.</string>
+    <!-- One weekday in the list: «seg 12,00 €». -->
+    <string name="chart_weekday_item">%1$s %2$s</string>
+    <string name="chart_weekday_description">Média por dia da semana: %1$s.</string>
+    <string name="chart_weekday_description_peak">Média por dia da semana: %1$s. O dia mais caro é %2$s.</string>
+    <string name="chart_weekday_empty">Média por dia da semana: ainda sem gastos.</string>
+    <string name="chart_day_description">%1$s: %2$s</string>
+    <string name="chart_calendar_description">Gasto por dia em %1$s</string>
+    <string name="chart_day_open">Ver os movimentos do dia</string>
+
+    <!-- Import -->
+    <string name="import_reading">A ler o extrato…</string>
+    <plurals name="import_added">
+        <item quantity="one">%d movimento novo</item>
+        <item quantity="other">%d movimentos novos</item>
+    </plurals>
+    <plurals name="import_duplicates">
+        <item quantity="one">%d já tinhas</item>
+        <item quantity="other">%d já tinhas</item>
+    </plurals>
+    <plurals name="import_invalid">
+        <item quantity="one">%d linha não lida</item>
+        <item quantity="other">%d linhas não lidas</item>
+    </plurals>
+    <string name="import_invalid_row">Linha %1$d: %2$s ilegível: \"%3$s\"</string>
+    <string name="import_reason_date">data</string>
+    <string name="import_reason_amount">valor</string>
+    <string name="import_reason_balance">saldo</string>
+    <plurals name="import_categorized">
+        <item quantity="one">%d categorizado sozinho</item>
+        <item quantity="other">%d categorizados sozinhos</item>
+    </plurals>
+    <plurals name="import_uncategorized">
+        <item quantity="one">%d por classificar</item>
+        <item quantity="other">%d por classificar</item>
+    </plurals>
+    <!-- A budget the import's month has used 80% or more of: «Refeições: 84% do orçamento». -->
+    <string name="import_budget_line">%1$s: %2$d%% do orçamento</string>
+    <string name="import_classify_now">Classificar agora</string>
+    <string name="import_done">Feito</string>
+    <string name="import_pick_another">Escolher outro ficheiro</string>
+    <string name="import_error_not_xlsx">Não consegui ler este ficheiro. Tem de ser o Excel (.xlsx) que exportas do banco.</string>
+    <string name="import_error_unknown_format">Este ficheiro não parece um extrato do banco: não encontrei as colunas de data, descrição, valor e saldo.</string>
+    <string name="import_error_empty">O ficheiro não tem movimentos.</string>
+    <string name="import_error_nothing_readable">Não consegui ler nenhum movimento deste ficheiro.</string>
+    <string name="import_error_unexpected">Algo correu mal ao importar. Nada foi gravado. Tenta outra vez.</string>
+
+    <!-- Movements -->
+    <string name="transactions_search_hint">Pesquisar movimentos</string>
+    <string name="transactions_clear_search">Limpar pesquisa</string>
+    <plurals name="transactions_filter_uncategorized">
+        <item quantity="one">Por classificar (%d)</item>
+        <item quantity="other">Por classificar (%d)</item>
+    </plurals>
+    <string name="transactions_filter_category">Categoria</string>
+    <string name="transactions_filter_month">Mês</string>
+    <string name="transactions_filter_in">Entradas</string>
+    <string name="transactions_filter_out">Saídas</string>
+    <string name="transactions_clear_filters">Limpar filtros</string>
+    <string name="transactions_pick_category">Mostrar a categoria</string>
+    <string name="transactions_all_categories">Todas as categorias</string>
+    <string name="transactions_pick_month">Mostrar o mês</string>
+    <string name="transactions_all_months">Todos os meses</string>
+    <string name="transactions_uncategorized">Por classificar</string>
+    <!-- One movement for screen readers: name, category, amount, day. -->
+    <string name="transactions_row_description">%1$s, %2$s, %3$s, %4$s</string>
+    <string name="transactions_open_detail">Ver o movimento</string>
+    <string name="transactions_empty_title">Ainda não há movimentos</string>
+    <string name="transactions_empty_text">Importa o extrato do banco para veres aqui os teus movimentos.</string>
+    <string name="transactions_no_results_title">Nenhum movimento encontrado</string>
+    <string name="transactions_no_results_text">Experimenta outra pesquisa ou limpa os filtros.</string>
+    <plurals name="selection_count">
+        <item quantity="one">%d selecionado</item>
+        <item quantity="other">%d selecionados</item>
+    </plurals>
+    <string name="selection_select_all">Selecionar tudo</string>
+    <string name="selection_categorize">Categorizar</string>
+    <string name="selection_close">Sair da seleção</string>
+    <!-- What a long press on a movement does, for screen readers. -->
+    <string name="selection_select">Selecionar</string>
+    <plurals name="selection_categorized">
+        <item quantity="one">%d movimento categorizado</item>
+        <item quantity="other">%d movimentos categorizados</item>
+    </plurals>
+    <plurals name="selection_linked_skipped">
+        <item quantity="one">%d reembolso ligado segue a despesa. Desliga-o para mudar a categoria.</item>
+        <item quantity="other">%d reembolsos ligados seguem a despesa. Desliga-os para mudar a categoria.</item>
+    </plurals>
+    <string name="selection_rule_saved">Regra guardada</string>
+    <!-- What changed, then the linked refunds left alone (already a sentence) -->
+    <string name="selection_two_messages">%1$s. %2$s</string>
+    <string name="action_undo">Desfazer</string>
+
+    <!-- Movement detail -->
+    <string name="detail_category">Categoria</string>
+    <string name="detail_category_manual">Escolhida por ti</string>
+    <!-- For screen readers: the category row, then what tapping it does. -->
+    <string name="detail_category_description">Categoria: %1$s</string>
+    <string name="detail_change_category">Mudar a categoria</string>
+    <string name="detail_reset">Repor automática</string>
+    <string name="detail_details">Detalhes</string>
+    <string name="detail_description">Descrição original</string>
+    <string name="detail_kind">Tipo</string>
+    <string name="detail_balance">Saldo após</string>
+    <string name="detail_value_date">Data-valor</string>
+    <string name="detail_orderer">Ordenante</string>
+    <string name="detail_orderer_account">Conta do ordenante</string>
+    <string name="detail_beneficiary">Beneficiário</string>
+    <string name="detail_descriptor1">Descritivo 1</string>
+    <string name="detail_descriptor2">Descritivo 2</string>
+    <string name="detail_reference">Referência</string>
+    <string name="detail_note">Nota</string>
+    <string name="detail_note_hint">Escreve uma nota para te lembrares</string>
+    <string name="refund_question">De onde vem isto?</string>
+    <string name="refund_is_refund">É reembolso de…</string>
+    <string name="refund_is_income">É rendimento</string>
+    <string name="refund_choose_expense">Escolhe a despesa que esta transferência paga.</string>
+    <string name="refund_no_candidates">Não há despesas nos %d dias antes desta transferência.</string>
+    <!-- Day, then category -->
+    <string name="refund_candidate_detail">%1$s · %2$s</string>
+    <string name="refund_linked">Ligado a %s</string>
+    <!-- Name of the expense, then its day -->
+    <string name="refund_of">Reembolso de %1$s (%2$s)</string>
+    <string name="refund_unlink">Desligar</string>
+    <string name="refund_follows">Segue a categoria da despesa</string>
+    <string name="refund_split">Pagaste %1$s, recebeste %2$s → a tua parte: %3$s</string>
+    <string name="refund_surplus">Pagaste %1$s, recebeste %2$s → recebeste mais %3$s do que pagaste.</string>
+    <string name="picker_title">Escolhe a categoria</string>
+    <string name="picker_new">Nova</string>
+    <string name="picker_current">atual</string>
+    <string name="rule_question_title">Sempre que aparecer \"%s\"?</string>
+    <plurals name="rule_question_similar">
+        <item quantity="one">Há mais %1$d movimento assim. Passa para %2$s, e os próximos também.</item>
+        <item quantity="other">Há mais %1$d movimentos assim. Passam todos para %2$s, e os próximos também.</item>
+    </plurals>
+    <string name="rule_question_none">Os próximos movimentos de %1$s passam a %2$s.</string>
+    <string name="rule_question_always">Sim, sempre</string>
+    <string name="rule_question_only_this">Só este</string>
+    <string name="rule_question_only_these">Só estes</string>
+    <plurals name="detail_updated">
+        <item quantity="one">%d movimento atualizado</item>
+        <item quantity="other">%d movimentos atualizados</item>
+    </plurals>
+
+    <!-- Counts shared by several screens -->
+    <plurals name="count_movements">
+        <item quantity="one">1 movimento</item>
+        <item quantity="other">%d movimentos</item>
+    </plurals>
+    <plurals name="count_rules">
+        <item quantity="one">1 regra</item>
+        <item quantity="other">%d regras</item>
+    </plurals>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_save">Gravar</string>
+    <string name="action_delete">Apagar</string>
+
+    <!-- Categories -->
+    <string name="categories_title">Categorias</string>
+    <string name="categories_group_expense">Despesas</string>
+    <string name="categories_group_income">Entradas</string>
+    <string name="categories_group_neutral">Fora das contas</string>
+    <string name="categories_new">Nova categoria</string>
+    <string name="categories_edit">Editar categoria</string>
+    <string name="categories_betting_badge">De apostas</string>
+    <string name="categories_reorder">Arrastar para reordenar %1$s</string>
+    <string name="categories_name">Nome</string>
+    <string name="categories_error_empty">Dá um nome à categoria.</string>
+    <string name="categories_error_taken">Já tens uma categoria com este nome.</string>
+    <string name="categories_type">Tipo</string>
+    <string name="categories_type_expense">Despesa</string>
+    <string name="categories_type_income">Entrada</string>
+    <string name="categories_type_neutral">Fora das contas</string>
+    <string name="categories_betting">É de apostas</string>
+    <string name="categories_color">Cor</string>
+    <string name="categories_color_item">Cor %1$d</string>
+    <string name="categories_icon">Ícone</string>
+    <string name="state_selected">Escolhida</string>
+    <string name="icon_shopping_cart">Carrinho de compras</string>
+    <string name="icon_restaurant">Talheres</string>
+    <string name="icon_checkroom">Cabide</string>
+    <string name="icon_directions_car">Carro</string>
+    <string name="icon_autorenew">Renovação</string>
+    <string name="icon_casino">Dado</string>
+    <string name="icon_sports_soccer">Bola de futebol</string>
+    <!-- pt-PT, not the English "Commando". -->
+    <string name="icon_sports_esports" tools:ignore="Typos">Comando de jogos</string>
+    <string name="icon_local_activity">Bilhete</string>
+    <string name="icon_medication">Medicamento</string>
+    <string name="icon_home">Casa</string>
+    <string name="icon_flight">Avião</string>
+    <string name="icon_redeem">Presente</string>
+    <string name="icon_local_atm">Multibanco</string>
+    <string name="icon_account_balance">Banco</string>
+    <string name="icon_category">Formas</string>
+    <string name="icon_work">Pasta de trabalho</string>
+    <string name="icon_savings">Mealheiro</string>
+    <string name="icon_sync_alt">Setas de troca</string>
+    <string name="icon_local_cafe">Café</string>
+    <string name="categories_move_up">Mover para cima</string>
+    <string name="categories_move_down">Mover para baixo</string>
+    <string name="categories_delete">Apagar categoria</string>
+    <string name="categories_delete_title">Apagar «%1$s»?</string>
+    <string name="categories_delete_text">%1$s e %2$s usam esta categoria. Os movimentos ficam por classificar e as regras são apagadas.</string>
+    <string name="categories_delete_unused">Nenhum movimento nem regra usa esta categoria.</string>
+
+    <!-- Rules -->
+    <string name="rules_title">Regras</string>
+    <string name="rules_new">Nova regra</string>
+    <string name="rules_edit">Editar regra</string>
+    <string name="rules_row_title">%1$s → %2$s</string>
+    <string name="rules_row_title_kind">%1$s (%2$s) → %3$s</string>
+    <string name="rules_row_detail">%1$s · %2$s</string>
+    <string name="rules_text_optional">Texto (opcional)</string>
+    <string name="rules_kind">Tipo de movimento</string>
+    <string name="rules_kind_clear">Tirar o tipo %1$s</string>
+    <string name="rules_kind_help">A regra só apanha movimentos deste tipo.</string>
+    <string name="rules_error_duplicate">Já tens uma regra igual.</string>
+    <string name="kind_purchase">Compras</string>
+    <string name="kind_transfer_in">Transferências recebidas</string>
+    <string name="kind_transfer_out">Transferências enviadas</string>
+    <string name="kind_salary">Ordenados</string>
+    <string name="kind_direct_debit">Débitos diretos</string>
+    <string name="kind_withdrawal">Levantamentos</string>
+    <string name="kind_refund">Devoluções</string>
+    <string name="kind_fee">Comissões do banco</string>
+    <string name="kind_other">Outros movimentos</string>
+    <string name="rules_origin_default">de origem</string>
+    <string name="rules_origin_learned">aprendida</string>
+    <string name="rules_origin_manual">tua</string>
+    <string name="rules_text">Texto</string>
+    <string name="rules_text_hint">Ex.: PADARIA</string>
+    <string name="rules_text_help">A regra apanha os movimentos em que uma palavra começa por este texto.</string>
+    <string name="rules_field">Procurar em</string>
+    <string name="rules_field_merchant">Comerciante</string>
+    <string name="rules_field_counterparty">Pessoa</string>
+    <string name="rules_field_description">Descrição</string>
+    <string name="rules_category">Categoria</string>
+    <string name="rules_pick_category">Escolhe a categoria</string>
+    <string name="rules_delete">Apagar regra</string>
+    <string name="rules_empty_title">Ainda não há regras</string>
+    <string name="rules_empty_text">As regras põem os movimentos na categoria certa sozinhas.</string>
+
+    <!-- Settings -->
+    <string name="settings_appearance">Aparência</string>
+    <string name="settings_theme">Tema</string>
+    <string name="settings_theme_dark">Escuro</string>
+    <string name="settings_theme_light">Claro</string>
+    <string name="settings_theme_system">Sistema</string>
+    <string name="settings_organization">Organização</string>
+    <string name="settings_categories_detail">Nomes, ícones, cores e ordem</string>
+    <string name="settings_rules_detail">O que vai para cada categoria sozinho</string>
+    <string name="settings_recap_detail">Uma notificação no dia 1 com o mês que passou</string>
+    <string name="settings_small_spend">Pequeno gasto até</string>
+    <string name="settings_small_spend_explanation">As compras até este valor contam como pequenos gastos.</string>
+    <string name="settings_pace">Alerta de ritmo a partir de uma média de</string>
+    <string name="settings_pace_explanation">Só avisa nas categorias em que gastas, em média, pelo menos este valor por mês.</string>
+    <string name="settings_threshold_amount">Valor</string>
+    <string name="settings_weekday">Dia caro a partir de</string>
+    <string name="settings_weekday_value">%1$s×</string>
+    <string name="settings_weekday_spoken">%1$s vezes</string>
+    <string name="settings_weekday_detail">Vezes o que gastas nos outros dias</string>
+    <string name="settings_reset_tips">Voltar a mostrar as dicas dispensadas</string>
+    <string name="settings_reset_tips_none">Nenhuma dica dispensada</string>
+    <plurals name="settings_reset_tips_detail">
+        <item quantity="one">%d dica dispensada</item>
+        <item quantity="other">%d dicas dispensadas</item>
+    </plurals>
+    <string name="settings_data">Dados</string>
+    <string name="settings_imports">Importações</string>
+    <plurals name="settings_imports_detail">
+        <item quantity="one">1 extrato importado</item>
+        <item quantity="other">%d extratos importados</item>
+    </plurals>
+    <string name="settings_about">Sobre</string>
+    <string name="settings_version">Versão</string>
+    <string name="settings_check_updates">Procurar atualizações</string>
+    <string name="settings_check_updates_checking">A procurar…</string>
+    <string name="update_up_to_date">Estás na versão mais recente (%s).</string>
+    <string name="update_available">Há uma versão nova: %s.</string>
+    <string name="update_whats_new">O que muda</string>
+    <string name="update_action">Atualizar</string>
+    <string name="update_not_now">Agora não</string>
+    <string name="update_downloading">A descarregar a versão %s</string>
+    <string name="update_progress">%1$s de %2$s MB</string>
+    <string name="update_installing">A instalar a versão %s</string>
+    <string name="update_download_failed">O download falhou: %s</string>
+    <string name="update_failure_network">a ligação falhou</string>
+    <string name="update_failure_verification">o ficheiro descarregado não confere</string>
+    <string name="update_install_failed_unknown">A instalação falhou.</string>
+    <string name="update_without_apk">Há uma versão nova (%s), mas ainda sem APK para instalar.</string>
+    <string name="update_close">Fechar</string>
+    <string name="update_check_failed">Não foi possível ver se há versão nova. Tenta mais tarde.</string>
+    <string name="update_permission">Para atualizar, dá autorização à WalIntel para instalar apps.</string>
+    <string name="update_grant">Dar autorização</string>
+    <string name="update_ok">OK</string>
+    <string name="update_banner">Há uma versão nova: %s</string>
+    <string name="update_banner_dismiss">Dispensar</string>
+
+    <!-- Imports history -->
+    <string name="imports_title">Importações</string>
+    <string name="imports_detail">%1$s · %2$s · %3$s</string>
+    <string name="imports_empty_title">Ainda não importaste nada</string>
+    <string name="imports_empty_text">Os extratos que importares aparecem aqui.</string>
+</resources>

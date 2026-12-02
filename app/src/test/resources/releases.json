@@ -1,0 +1,35 @@
+{
+  "url": "https://api.github.com/repos/pointerjs00/walintel/releases/1",
+  "html_url": "https://github.com/pointerjs00/walintel/releases/tag/v0.1.1",
+  "id": 1,
+  "tag_name": "v0.1.1",
+  "name": "WalIntel 0.1.1",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-12-01T10:00:00Z",
+  "published_at": "2026-12-01T10:05:00Z",
+  "body": "- Notas de exemplo: uma melhoria inventada.\n- Outra correção fictícia.",
+  "assets": [
+    {
+      "id": 11,
+      "name": "WalIntel-0.1.1.apk",
+      "label": null,
+      "content_type": "application/vnd.android.package-archive",
+      "state": "uploaded",
+      "size": 1048576,
+      "digest": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "download_count": 0,
+      "browser_download_url": "https://github.com/pointerjs00/walintel/releases/download/v0.1.1/WalIntel-0.1.1.apk"
+    },
+    {
+      "id": 12,
+      "name": "NOTAS.txt",
+      "label": null,
+      "content_type": "text/plain",
+      "state": "uploaded",
+      "size": 42,
+      "download_count": 0,
+      "browser_download_url": "https://github.com/pointerjs00/walintel/releases/download/v0.1.1/NOTAS.txt"
+    }
+  ]
+}

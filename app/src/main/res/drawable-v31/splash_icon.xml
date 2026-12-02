@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Splash icon: the bars grow up from the baseline, one after the other. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="108dp"
+            android:height="108dp"
+            android:viewportWidth="108"
+            android:viewportHeight="108">
+            <group android:name="bar1" android:pivotY="72" android:scaleY="0">
+                <path
+                    android:fillColor="@color/wal_brand_a"
+                    android:pathData="M41,54a5,5 0,0 1,5 5V67a5,5 0,0 1,-10 0V59a5,5 0,0 1,5 -5Z" />
+            </group>
+            <group android:name="bar2" android:pivotY="72" android:scaleY="0">
+                <path
+                    android:fillColor="#FF66A0F3"
+                    android:pathData="M54,44a5,5 0,0 1,5 5V67a5,5 0,0 1,-10 0V49a5,5 0,0 1,5 -5Z" />
+            </group>
+            <group android:name="bar3" android:pivotY="72" android:scaleY="0">
+                <path
+                    android:fillColor="@color/wal_brand_b"
+                    android:pathData="M67,34a5,5 0,0 1,5 5V67a5,5 0,0 1,-10 0V39a5,5 0,0 1,5 -5Z" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="bar1">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="320"
+                android:interpolator="@android:interpolator/overshoot"
+                android:propertyName="scaleY"
+                android:valueFrom="0"
+                android:valueTo="1" />
+        </aapt:attr>
+    </target>
+    <target android:name="bar2">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="320"
+                android:interpolator="@android:interpolator/overshoot"
+                android:propertyName="scaleY"
+                android:startOffset="120"
+                android:valueFrom="0"
+                android:valueTo="1" />
+        </aapt:attr>
+    </target>
+    <target android:name="bar3">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="320"
+                android:interpolator="@android:interpolator/overshoot"
+                android:propertyName="scaleY"
+                android:startOffset="240"
+                android:valueFrom="0"
+                android:valueTo="1" />
+        </aapt:attr>
+    </target>
+</animated-vector>

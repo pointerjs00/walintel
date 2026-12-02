@@ -1,0 +1,29 @@
+# Gradle, Kotlin e Android Studio
+build/
+.gradle/
+.kotlin/
+local.properties
+captures/
+*.iml
+.idea/
+.vscode/
+
+# sessões de brainstorm e ledgers de agentes
+.superpowers/
+
+# DADOS PESSOAIS: extratos reais do banco nunca vão para o repositório
+/*.xlsx
+/*.xls
+/*.csv
+amostras_reais/
+
+# assinatura do APK (guardar à parte, com cópia de segurança)
+*.keystore
+*.jks
+keystore.properties
+key.properties
+
+dist/
+__pycache__/
+*.pyc
+.claude/worktrees/

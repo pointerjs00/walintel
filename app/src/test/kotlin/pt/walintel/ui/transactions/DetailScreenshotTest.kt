@@ -1,0 +1,201 @@
+package pt.walintel.ui.transactions
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.test.junit4.createComposeRule
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import pt.walintel.core.rules.CategoryType
+import pt.walintel.core.rules.RuleField
+import pt.walintel.core.rules.RuleSuggestion
+import pt.walintel.core.statement.TransactionKind
+import pt.walintel.data.db.TransactionWithCategory
+import pt.walintel.ui.captureScreen
+import pt.walintel.ui.categories.CategoryDraft
+import pt.walintel.ui.categories.CategoryEditor
+import pt.walintel.ui.theme.ThemeMode
+import pt.walintel.ui.theme.WalIntelTheme
+
+/** The movement detail, the category picker and the rule question, as they open on a phone. */
+@OptIn(ExperimentalMaterial3Api::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w400dp-h860dp-xhdpi")
+class DetailScreenshotTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    // Synthetic: an invented person.
+    private val transfer = TransactionWithCategory(
+        tx(
+            7, Today.minusDays(1), "FULANO DE TAL", -4_250, Restaurants.id,
+            kind = TransactionKind.TRANSFER_OUT,
+            counterparty = "Fulano de Tal",
+            description = "TRF IMEDIATA Fulano de Tal",
+        ).copy(
+            categoryManual = true,
+            note = "Jantar de anos",
+            balanceAfterCents = 123_456,
+            beneficiaryName = "FULANO DE TAL",
+            reference = "JANTAR",
+        ),
+        Restaurants,
+    )
+
+    private val purchase = TransactionWithCategory(tx(8, Today, "CAFE CENTRAL", -180), null)
+
+    @Test
+    fun detailDark() = capture(ThemeMode.DARK, "transaction_detail_dark") { Detail(transfer) }
+
+    @Test
+    fun detailLight() = capture(ThemeMode.LIGHT, "transaction_detail_light") { Detail(transfer) }
+
+    @Test
+    fun detailUncategorizedDark() = capture(ThemeMode.DARK, "transaction_detail_uncategorized_dark") { Detail(purchase) }
+
+    @Test
+    fun pickerDark() = capture(ThemeMode.DARK, "transaction_category_picker_dark") { Picker() }
+
+    @Test
+    fun pickerLight() = capture(ThemeMode.LIGHT, "transaction_category_picker_light") { Picker() }
+
+    @Test
+    fun questionDark() = capture(ThemeMode.DARK, "transaction_rule_question_dark") {
+        RuleQuestionDialog(
+            question = RuleQuestion(8, Groceries.id, Groceries.name, RuleSuggestion("CAFE CENTRAL", RuleField.MERCHANT), 3),
+            onAlways = {},
+            onOnlyThis = {},
+            onDismiss = {},
+        )
+    }
+
+    // A dinner split with an invented friend.
+    private val dinner = TransactionWithCategory(
+        tx(9, Today.minusDays(11), "TASCA FICTICIA", -8_000, Restaurants.id).copy(categoryManual = true),
+        Restaurants,
+    )
+
+    private val received = TransactionWithCategory(
+        tx(
+            10, Today.minusDays(9), "FULANO DE TAL", 6_000,
+            kind = TransactionKind.TRANSFER_IN,
+            counterparty = "Fulano de Tal",
+            description = "IPS/RXX-Fulano de Tal",
+        ),
+        null,
+    )
+
+    private val linked = TransactionWithCategory(
+        received.transaction.copy(categoryId = Restaurants.id, categoryManual = true),
+        Restaurants,
+    )
+
+    @Test
+    fun refundQuestionDark() = capture(ThemeMode.DARK, "refund_question_dark") { Detail(received, RefundInfo.Ask) }
+
+    @Test
+    fun refundQuestionLight() = capture(ThemeMode.LIGHT, "refund_question_light") { Detail(received, RefundInfo.Ask) }
+
+    @Test
+    fun refundLinkedDark() = capture(ThemeMode.DARK, "refund_linked_dark") {
+        Detail(linked, RefundInfo.RefundOf(dinner.transaction))
+    }
+
+    @Test
+    fun refundSplitDark() = capture(ThemeMode.DARK, "refund_split_dark") {
+        Detail(dinner, RefundInfo.Split(paidCents = 8_000, receivedCents = 6_000, shareCents = 2_000))
+    }
+
+    @Test
+    fun refundSplitLight() = capture(ThemeMode.LIGHT, "refund_split_light") {
+        Detail(dinner, RefundInfo.Split(paidCents = 8_000, receivedCents = 6_000, shareCents = 2_000))
+    }
+
+    @Test
+    fun refundSurplusDark() = capture(ThemeMode.DARK, "refund_surplus_dark") {
+        Detail(dinner, RefundInfo.Split(paidCents = 8_000, receivedCents = 8_500, shareCents = -500))
+    }
+
+    /** The longest message of a bulk categorization, with its action. */
+    @Test
+    fun bulkLinkedSnackbarDark() = capture(ThemeMode.DARK, "selection_linked_snackbar_dark") {
+        val snackbar = remember { SnackbarHostState() }
+        val message = bulkMessage(LocalResources.current, count = 12, linkedSkipped = 2, ruleLearned = false).orEmpty()
+        LaunchedEffect(Unit) { snackbar.showSnackbar(message, actionLabel = "Desfazer", duration = SnackbarDuration.Indefinite) }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { SnackbarHost(snackbar) }
+    }
+
+    /** «Nova» from «É rendimento»: no type to choose. */
+    @Test
+    fun incomeCategoryEditorDark() = capture(ThemeMode.DARK, "refund_income_category_dark") {
+        CategoryEditor(
+            initial = CategoryDraft(type = CategoryType.INCOME),
+            existing = SampleCategories,
+            onSave = {},
+            onDismiss = {},
+            typeLocked = true,
+        )
+    }
+
+    @Test
+    fun refundSheetDark() = capture(ThemeMode.DARK, "refund_sheet_dark") { Candidates() }
+
+    @Test
+    fun refundSheetLight() = capture(ThemeMode.LIGHT, "refund_sheet_light") { Candidates() }
+
+    @Composable
+    private fun Candidates() = RefundSheet(
+        candidates = listOf(
+            purchase,
+            transfer,
+            TransactionWithCategory(tx(11, Today.minusDays(3), "LOJA FICTICIA DE ARTIGOS DE DESPORTO", -123_450, Sports.id), Sports),
+            dinner,
+            TransactionWithCategory(tx(12, Today.minusDays(12), "PINGO DOCE M", -2_350, Groceries.id), Groceries),
+        ),
+        today = Today,
+        onPick = {},
+        onDismiss = {},
+    )
+
+    @Composable
+    private fun Detail(item: TransactionWithCategory, refund: RefundInfo? = null) = TransactionDetailSheet(
+        item = item,
+        today = Today,
+        onNoteChange = {},
+        onCategory = {},
+        onReset = {},
+        onDismiss = {},
+        refund = refund,
+    )
+
+    @Composable
+    private fun Picker() =
+        CategoryPickerSheet(categories = SampleCategories, selectedId = Restaurants.id, onPick = {}, onNew = {}, onDismiss = {})
+
+    private fun capture(mode: ThemeMode, name: String, content: @Composable () -> Unit) {
+        compose.setContent {
+            WalIntelTheme(mode) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+                content()
+            }
+        }
+        compose.waitForIdle()
+        captureScreen(name)
+    }
+}

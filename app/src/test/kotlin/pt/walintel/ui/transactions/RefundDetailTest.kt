@@ -1,0 +1,299 @@
+package pt.walintel.ui.transactions
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.ViewModelStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import pt.walintel.categorizing.RuleLearner
+import pt.walintel.core.rules.CategoryType
+import pt.walintel.core.rules.RuleOrigin
+import pt.walintel.core.statement.TransactionKind
+import pt.walintel.data.CategoryRepository
+import pt.walintel.data.RefundRepository
+import pt.walintel.data.RuleRepository
+import pt.walintel.data.TestClock
+import pt.walintel.data.TestDatabase
+import pt.walintel.data.TransactionRepository
+import pt.walintel.data.closeAfterViewModels
+import pt.walintel.data.db.WalIntelDatabase
+import pt.walintel.data.own
+import pt.walintel.data.testSeeder
+import pt.walintel.ui.categories.CategoryDraft
+import pt.walintel.ui.theme.WalIntelTheme
+import java.time.LocalDate
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** «De onde vem isto?» in the movement detail, on the real view model and an in-memory database. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w400dp-h2400dp")
+class RefundDetailTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private lateinit var db: WalIntelDatabase
+    private lateinit var refunds: RefundRepository
+    private lateinit var learner: RuleLearner
+    private var meals = 0L
+    private var otherIncome = 0L
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val store = ViewModelStore()
+
+    private val dinner = 101L
+    private val oldShop = 102L
+    private val ips = 103L
+
+    @Before
+    fun setUp() = runBlocking {
+        db = TestDatabase.create()
+        testSeeder(db).seedIfEmpty()
+        val categories = db.categoryDao().observeAll(true).first().associate { it.name to it.id }
+        meals = categories.getValue("Refeições")
+        otherIncome = categories.getValue("Outras entradas")
+        learner = RuleLearner(db, RuleRepository(db, TestClock))
+        refunds = RefundRepository(db, learner)
+        db.transactionDao().insertAll(
+            listOf(
+                // Synthetic: an invented restaurant, shop and person.
+                tx(dinner, LocalDate.of(2026, 11, 18), "TASCA FICTICIA", -8_000, meals),
+                tx(oldShop, LocalDate.of(2026, 10, 1), "LOJA ANTIGA", -2_000, meals),
+                tx(
+                    ips, LocalDate.of(2026, 11, 20), "FULANO DE TAL", 6_000,
+                    kind = TransactionKind.TRANSFER_IN,
+                    counterparty = "Fulano de Tal",
+                    description = "IPS/RXX-Fulano de Tal",
+                ),
+            ),
+        )
+        // The dinner's category is the user's, so the rules leave it there.
+        db.transactionDao().setCategory(dinner, meals, manual = true)
+    }
+
+    @After
+    fun tearDown() {
+        closeAfterViewModels(db, store, appScope)
+    }
+
+    private fun show(txId: Long): DetailViewModel {
+        val viewModel = store.own(
+            DetailViewModel(TransactionRepository(db), CategoryRepository(db), learner, refunds, appScope, FixedClock),
+        )
+        val snackbar = SnackbarHostState()
+        compose.setContent {
+            WalIntelTheme {
+                Box(Modifier.fillMaxSize()) {
+                    TransactionDetail(viewModel, snackbar)
+                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                }
+            }
+        }
+        open(viewModel, txId)
+        return viewModel
+    }
+
+    private fun open(viewModel: DetailViewModel, txId: Long) {
+        compose.runOnIdle { viewModel.open(txId) }
+        waitFor("Descrição original")
+    }
+
+    private fun waitFor(text: String) = compose.waitUntilAtLeastOneExists(hasText(text, substring = true), timeoutMillis = 5_000)
+
+    private fun settle(condition: () -> Boolean) = compose.waitUntil(5_000) {
+        compose.waitForIdle()
+        condition()
+    }
+
+    private fun gone(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isEmpty()
+
+    private fun tx(id: Long) = runBlocking { db.transactionDao().get(id)!! }
+
+    private fun links() = runBlocking { refunds.observeAll().first() }
+
+    @Test
+    fun anUncategorizedIncomingTransferAsksWhereItComesFrom() {
+        show(ips)
+
+        compose.onNodeWithText("De onde vem isto?").assertIsDisplayed()
+        compose.onNodeWithText("É reembolso de…").assertIsDisplayed()
+        compose.onNodeWithText("É rendimento").assertIsDisplayed()
+    }
+
+    @Test
+    fun aDebitDoesNotAsk() {
+        runBlocking { db.transactionDao().setCategory(dinner, null, manual = false) }
+        show(dinner)
+
+        assertTrue(gone("De onde vem isto?"))
+    }
+
+    @Test
+    fun choosingTheDinnerLinksItAndTheDinnerShowsTheSplit() {
+        val viewModel = show(ips)
+        compose.onNodeWithText("É reembolso de…").performClick()
+        waitFor("Tasca Ficticia")
+        // More than 30 days before the transfer.
+        assertTrue(gone("Loja Antiga"))
+
+        // Frame by frame, so the snackbar's few seconds do not pass in one idle.
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Tasca Ficticia").performClick()
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            !gone("Ligado a Tasca Ficticia")
+        }
+        assertTrue(gone("Descrição original"))
+        compose.mainClock.autoAdvance = true
+
+        assertEquals(mapOf(ips to dinner), links())
+        assertEquals(meals, tx(ips).categoryId)
+        assertTrue(tx(ips).categoryManual)
+
+        open(viewModel, dinner)
+        waitFor("Pagaste 80,00 €, recebeste 60,00 € → a tua parte: 20,00 €")
+    }
+
+    @Test
+    fun aLinkedCreditSaysWhatItRefundsAndUnlinks() {
+        runBlocking { refunds.link(ips, dinner) }
+        show(ips)
+
+        compose.onNodeWithText("Reembolso de Tasca Ficticia (18 nov)").assertIsDisplayed()
+        // Its category is the expense's: it is not changed from here.
+        compose.onNodeWithText("Segue a categoria da despesa").assertIsDisplayed()
+        assertTrue(gone("Repor automática"))
+        compose.onNodeWithText("Categoria").performClick()
+        compose.waitForIdle()
+        assertTrue(gone("Escolhe a categoria"))
+
+        compose.onNodeWithText("Desligar").performClick()
+
+        settle { links().isEmpty() && tx(ips).categoryId == null }
+        assertFalse(tx(ips).categoryManual)
+        // Back to the question.
+        waitFor("De onde vem isto?")
+        waitFor("Por classificar")
+    }
+
+    @Test
+    fun incomeOffersOnlyIncomeCategoriesAndAsksNoRule() {
+        show(ips)
+        compose.onNodeWithText("É rendimento").performClick()
+        waitFor("Outras entradas")
+        assertTrue(gone("Refeições"))
+        assertTrue(gone("Transferências próprias"))
+
+        compose.onNodeWithText("Outras entradas").performClick()
+
+        settle { tx(ips).categoryId == otherIncome }
+        assertTrue(tx(ips).categoryManual)
+        settle { gone("De onde vem isto?") }
+        assertTrue(gone("Sempre que aparecer"))
+        assertTrue(runBlocking { db.ruleDao().getAll().none { it.origin == RuleOrigin.LEARNED } })
+        assertTrue(links().isEmpty())
+    }
+
+    @Test
+    fun receivingMoreThanWasPaidSaysByHowMuch() {
+        runBlocking {
+            refunds.link(ips, dinner)
+            db.transactionDao().insertAll(
+                listOf(
+                    tx(104L, LocalDate.of(2026, 11, 21), "SICRANO", 2_500, kind = TransactionKind.TRANSFER_IN, orderInDay = 1),
+                ),
+            )
+            refunds.link(104L, dinner)
+        }
+        show(dinner)
+
+        waitFor("Pagaste 80,00 €, recebeste 85,00 € → recebeste mais 5,00 € do que pagaste.")
+        assertTrue(gone("a tua parte"))
+    }
+
+    @Test
+    fun receivingExactlyWhatWasPaidLeavesAShareOfZero() {
+        runBlocking {
+            refunds.link(ips, dinner)
+            db.transactionDao().insertAll(
+                listOf(
+                    tx(104L, LocalDate.of(2026, 11, 21), "SICRANO", 2_000, kind = TransactionKind.TRANSFER_IN, orderInDay = 1),
+                ),
+            )
+            refunds.link(104L, dinner)
+        }
+        show(dinner)
+
+        waitFor("Pagaste 80,00 €, recebeste 80,00 € → a tua parte: 0,00 €")
+    }
+
+    @Test
+    fun aCategoryCreatedFromIncomeIsIncome() {
+        show(ips)
+        compose.onNodeWithText("É rendimento").performClick()
+        waitFor("Nova")
+        compose.onNodeWithText("Nova").performClick()
+        waitFor("Gravar")
+        // The type is settled: nothing to choose.
+        assertTrue(gone("Fora das contas"))
+
+        compose.onNode(hasSetTextAction() and hasText("Nome")).performTextInput("Explicações")
+        compose.onNodeWithText("Gravar").performClick()
+
+        settle { tx(ips).categoryId != null }
+        val created = runBlocking { db.categoryDao().observeAll(true).first().single { it.name == "Explicações" } }
+        assertEquals(CategoryType.INCOME, created.type)
+        assertEquals(created.id, tx(ips).categoryId)
+        assertTrue(tx(ips).categoryManual)
+        assertTrue(gone("Sempre que aparecer"))
+    }
+
+    @Test
+    fun theIncomeFlowNeverCreatesAnotherType() {
+        val viewModel = show(ips)
+        compose.runOnIdle {
+            viewModel.openIncomePicker()
+            viewModel.closePicker()
+            viewModel.createCategory(CategoryDraft(name = "Explicações", type = CategoryType.EXPENSE))
+        }
+
+        settle { tx(ips).categoryId != null }
+        val created = runBlocking { db.categoryDao().observeAll(true).first().single { it.name == "Explicações" } }
+        assertEquals(CategoryType.INCOME, created.type)
+    }
+
+    @Test
+    fun withoutExpensesTheSheetSaysSo() {
+        runBlocking { db.openHelper.writableDatabase.execSQL("DELETE FROM transactions WHERE id = $dinner") }
+        show(ips)
+
+        compose.onNodeWithText("É reembolso de…").performClick()
+
+        waitFor("Não há despesas nos 30 dias antes desta transferência.")
+        assertNull(tx(ips).categoryId)
+    }
+}
