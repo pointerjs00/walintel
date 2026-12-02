@@ -38,6 +38,8 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHost
@@ -126,6 +128,7 @@ fun TransactionsDestination(
             onMonth = viewModel::setMonth,
             onDirection = viewModel::setDirection,
             onClearFilters = viewModel::clearFilters,
+            onClearToLink = viewModel::clearToLink,
             onImport = import,
             onOpen = detailViewModel::open,
             selection = selection,
@@ -177,6 +180,7 @@ fun TransactionsScreen(
     onImport: () -> Unit,
     onOpen: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onClearToLink: () -> Unit = {},
     selection: Set<Long> = emptySet(),
     onStartSelection: (Long) -> Unit = {},
     onToggleSelection: (Long) -> Unit = {},
@@ -239,6 +243,7 @@ fun TransactionsScreen(
                     onPick = { picker = it },
                     onDirection = onDirection,
                     onClearFilters = clearAll,
+                    onClearToLink = onClearToLink,
                 )
             }
         }
@@ -358,6 +363,7 @@ private fun FilterChips(
     onPick: (Picker) -> Unit,
     onDirection: (Direction?) -> Unit,
     onClearFilters: () -> Unit,
+    onClearToLink: () -> Unit,
 ) {
     val filter = state.filter
     val motion = MaterialTheme.motionScheme
@@ -372,6 +378,22 @@ private fun FilterChips(
                     onClick = onClearFilters,
                     label = { Text(stringResource(R.string.transactions_clear_filters)) },
                     leadingIcon = { Symbol("filter_alt_off", size = AssistChipDefaults.IconSize) },
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = motion.defaultEffectsSpec(),
+                        placementSpec = motion.defaultSpatialSpec(),
+                        fadeOutSpec = motion.fastEffectsSpec(),
+                    ),
+                )
+            }
+        }
+        if (filter.isToLink) {
+            item(key = "toLink") {
+                // From Análise: no salaries, nothing linked yet. Tapping it takes it off.
+                InputChip(
+                    selected = true,
+                    onClick = onClearToLink,
+                    label = { Text(stringResource(R.string.transactions_filter_to_link)) },
+                    trailingIcon = { Symbol("close", size = InputChipDefaults.IconSize) },
                     modifier = Modifier.animateItem(
                         fadeInSpec = motion.defaultEffectsSpec(),
                         placementSpec = motion.defaultSpatialSpec(),

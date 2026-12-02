@@ -32,8 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pt.walintel.analysis.MonthAnalysis
+import pt.walintel.analysis.toLinkFilter
 import pt.walintel.core.analysis.RecurringState
-import pt.walintel.data.Direction
 import pt.walintel.data.TransactionFilter
 import pt.walintel.platform.rememberXlsxPicker
 import pt.walintel.ui.components.entrance
@@ -244,12 +244,7 @@ private fun Sections(
         if (refunds.receivedCents > 0 || refunds.toLinkCount > 0) {
             RefundsSection(
                 refunds,
-                onToLink = {
-                    actions.openTransactions(
-                        TransactionFilter(uncategorizedOnly = true, month = month, direction = Direction.IN),
-                        null,
-                    )
-                },
+                onToLink = { actions.openTransactions(toLinkFilter(month), null) },
                 modifier = next(),
             )
         }

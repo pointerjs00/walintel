@@ -28,6 +28,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import pt.walintel.categorizing.RuleLearner
 import pt.walintel.core.format.formatRelativeDay
+import pt.walintel.core.statement.TransactionKind
+import pt.walintel.data.Direction
 import pt.walintel.data.CategoryRepository
 import pt.walintel.data.RefundRepository
 import pt.walintel.data.RuleRepository
@@ -156,6 +158,40 @@ class TransactionsScreenTest {
 
         waitFor("Pingo Doce M")
         compose.onNodeWithText("Limpar filtros").assertDoesNotExist()
+    }
+
+    @Test
+    fun theToLinkNarrowingIsAChipThatTakesItselfOff() {
+        seed()
+        runBlocking {
+            db.transactionDao().insertAll(
+                listOf(
+                    tx(
+                        7, Today.minusDays(2), "SICRANO", 10_000,
+                        kind = TransactionKind.SALARY,
+                        counterparty = "Sicrano",
+                        description = "ORDENADO SICRANO",
+                    ),
+                ),
+            )
+        }
+        start(
+            TransactionFilter(
+                uncategorizedOnly = true,
+                direction = Direction.IN,
+                excludeKinds = setOf(TransactionKind.SALARY),
+                unlinkedOnly = true,
+            ),
+        )
+        waitFor("Fulano de Tal")
+        compose.onNodeWithText("Sicrano").assertDoesNotExist()
+
+        compose.onNodeWithText("Por ligar").assertIsDisplayed().performClick()
+
+        waitFor("Sicrano")
+        compose.onNodeWithText("Por ligar").assertDoesNotExist()
+        // The rest of the filter stays.
+        compose.onNodeWithText("Limpar filtros").assertIsDisplayed()
     }
 
     @Test

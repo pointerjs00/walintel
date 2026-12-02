@@ -7,11 +7,19 @@ import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
+import pt.walintel.core.statement.TransactionKind
 import java.time.LocalDate
 import java.time.YearMonth
 
 enum class Direction { IN, OUT }
 
+/**
+ * What the movements list shows. Saved in routes, so every new field needs a default: a filter
+ * saved by an older version still reads.
+ *
+ * [excludeKinds] and [unlinkedOnly] have no chip: they narrow Análise's «por ligar» list (see
+ * [toLinkFilter][pt.walintel.analysis.toLinkFilter]) to the credits it counts.
+ */
 @Serializable
 data class TransactionFilter(
     val text: String = "",
@@ -19,6 +27,8 @@ data class TransactionFilter(
     val uncategorizedOnly: Boolean = false,
     @Serializable(with = YearMonthSerializer::class) val month: YearMonth? = null,
     val direction: Direction? = null,
+    val excludeKinds: Set<TransactionKind> = emptySet(),
+    val unlinkedOnly: Boolean = false,
 )
 
 /** A [YearMonth] as its ISO text, e.g. "2026-11". */

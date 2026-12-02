@@ -67,9 +67,16 @@ data class TransactionsUiState(
     val hasData: Boolean get() = months.isNotEmpty()
 }
 
+/** Whether Análise's «por ligar» narrowing is on: shown as its own chip. */
+val TransactionFilter.isToLink: Boolean
+    get() = excludeKinds.isNotEmpty() || unlinkedOnly
+
+internal fun TransactionFilter.withoutToLink() = copy(excludeKinds = emptySet(), unlinkedOnly = false)
+
 /** Whether anything narrows the list. */
 val TransactionFilter.isActive: Boolean
-    get() = text.isNotBlank() || categoryId != null || uncategorizedOnly || month != null || direction != null
+    get() = text.isNotBlank() || categoryId != null || uncategorizedOnly || month != null || direction != null ||
+        isToLink
 
 private data class Found(val filter: TransactionFilter, val groups: List<DayGroup>)
 
@@ -155,20 +162,32 @@ class TransactionsViewModel @AssistedInject constructor(
         query.value = q
     }
 
+    /**
+     * Changes the chips. «Por ligar» narrows «Por classificar» + «Entradas», so it goes when
+     * either of those is turned off; month and text keep it.
+     */
+    private fun editChips(change: (TransactionFilter) -> TransactionFilter) = chips.update {
+        val f = change(it)
+        if (f.uncategorizedOnly && f.direction == Direction.IN) f else f.withoutToLink()
+    }
+
+    /** Closes the «Por ligar» chip. */
+    fun clearToLink() = chips.update { it.withoutToLink() }
+
     // "Por classificar" and a category exclude each other: choosing one drops the other.
 
-    fun toggleUncategorized() = chips.update {
+    fun toggleUncategorized() = editChips {
         val on = !it.uncategorizedOnly
         it.copy(uncategorizedOnly = on, categoryId = if (on) null else it.categoryId)
     }
 
-    fun setCategory(id: Long?) = chips.update {
+    fun setCategory(id: Long?) = editChips {
         it.copy(categoryId = id, uncategorizedOnly = it.uncategorizedOnly && id == null)
     }
 
-    fun setMonth(m: YearMonth?) = chips.update { it.copy(month = m) }
+    fun setMonth(m: YearMonth?) = editChips { it.copy(month = m) }
 
-    fun setDirection(d: Direction?) = chips.update { it.copy(direction = d) }
+    fun setDirection(d: Direction?) = editChips { it.copy(direction = d) }
 
     fun clearFilters() {
         chips.value = TransactionFilter()

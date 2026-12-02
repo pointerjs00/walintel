@@ -29,6 +29,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import pt.walintel.categorizing.RuleLearner
 import pt.walintel.core.rules.CategoryType
+import pt.walintel.core.rules.RuleField
 import pt.walintel.core.rules.RuleOrigin
 import pt.walintel.core.statement.TransactionKind
 import pt.walintel.data.CategoryRepository
@@ -62,12 +63,15 @@ class RefundDetailTest {
     private lateinit var learner: RuleLearner
     private var meals = 0L
     private var otherIncome = 0L
+    private var groceries = 0L
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val store = ViewModelStore()
 
     private val dinner = 101L
     private val oldShop = 102L
     private val ips = 103L
+    private val voucher = 105L
+    private val salary = 106L
 
     @Before
     fun setUp() = runBlocking {
@@ -76,6 +80,7 @@ class RefundDetailTest {
         val categories = db.categoryDao().observeAll(true).first().associate { it.name to it.id }
         meals = categories.getValue("Refeições")
         otherIncome = categories.getValue("Outras entradas")
+        groceries = categories.getValue("Supermercado")
         learner = RuleLearner(db, RuleRepository(db, TestClock))
         refunds = RefundRepository(db, learner)
         db.transactionDao().insertAll(
@@ -88,6 +93,18 @@ class RefundDetailTest {
                     kind = TransactionKind.TRANSFER_IN,
                     counterparty = "Fulano de Tal",
                     description = "IPS/RXX-Fulano de Tal",
+                ),
+                // A shop's refund: not a transfer.
+                tx(
+                    voucher, LocalDate.of(2026, 11, 21), "MB CREDIT VOUCHER", 6_490,
+                    kind = TransactionKind.OTHER,
+                    description = "MB CREDIT VOUCHER 1234567/00",
+                ),
+                tx(
+                    salary, LocalDate.of(2026, 11, 25), "EMPRESA FICTICIA", 120_000,
+                    kind = TransactionKind.SALARY,
+                    counterparty = "Empresa Ficticia",
+                    description = "ORDENADO EMPRESA FICTICIA",
                 ),
             ),
         )
@@ -145,11 +162,97 @@ class RefundDetailTest {
     }
 
     @Test
+    fun anUncategorizedCreditThatIsNotATransferAsksToo() {
+        show(voucher)
+
+        compose.onNodeWithText("De onde vem isto?").assertIsDisplayed()
+        compose.onNodeWithText("É reembolso de…").assertIsDisplayed()
+        compose.onNodeWithText("É rendimento").assertIsDisplayed()
+        assertTrue(gone("Ligar a uma despesa"))
+    }
+
+    @Test
+    fun aCreditCategorizedByARuleOffersToLink() {
+        categorizeVoucherByRule()
+        show(voucher)
+
+        waitFor("Ligar a uma despesa")
+        assertTrue(gone("De onde vem isto?"))
+    }
+
+    @Test
+    fun aCreditCategorizedByHandOffersToLinkToo() {
+        runBlocking { db.transactionDao().setCategory(voucher, groceries, manual = true) }
+        show(voucher)
+
+        waitFor("Ligar a uma despesa")
+        compose.onNodeWithText("Escolhida por ti").assertIsDisplayed()
+        assertTrue(gone("De onde vem isto?"))
+    }
+
+    @Test
+    fun aCreditInAnIncomeCategoryDoesNotOfferToLink() {
+        runBlocking { db.transactionDao().setCategory(voucher, otherIncome, manual = true) }
+        show(voucher)
+
+        compose.onNodeWithText("Outras entradas").assertIsDisplayed()
+        assertTrue(gone("Ligar a uma despesa"))
+        assertTrue(gone("De onde vem isto?"))
+    }
+
+    @Test
     fun aDebitDoesNotAsk() {
         runBlocking { db.transactionDao().setCategory(dinner, null, manual = false) }
         show(dinner)
 
         assertTrue(gone("De onde vem isto?"))
+        assertTrue(gone("Ligar a uma despesa"))
+    }
+
+    @Test
+    fun aSalaryNeverAsksNorOffersToLink() {
+        show(salary)
+        assertTrue(gone("De onde vem isto?"))
+        assertTrue(gone("Ligar a uma despesa"))
+    }
+
+    @Test
+    fun aCategorizedSalaryDoesNotOfferToLinkEither() {
+        runBlocking { db.transactionDao().setCategory(salary, otherIncome, manual = true) }
+        show(salary)
+        assertTrue(gone("De onde vem isto?"))
+        assertTrue(gone("Ligar a uma despesa"))
+    }
+
+    @Test
+    fun linkingACategorizedCreditTakesTheExpenseCategoryAndUnlinkingGivesItBackToTheRules() {
+        categorizeVoucherByRule()
+        val viewModel = show(voucher)
+        compose.onNodeWithText("Ligar a uma despesa").performClick()
+        waitFor("Tasca Ficticia")
+
+        compose.onNodeWithText("Tasca Ficticia").performClick()
+
+        settle { links()[voucher] == dinner }
+        settle { tx(voucher).categoryId == meals }
+        assertTrue(tx(voucher).categoryManual)
+
+        open(viewModel, voucher)
+        compose.onNodeWithText("Desligar").performClick()
+
+        // The rules decide again: here the rule puts it back where it was.
+        settle { links().isEmpty() && tx(voucher).categoryId == groceries }
+        assertFalse(tx(voucher).categoryManual)
+        waitFor("Ligar a uma despesa")
+    }
+
+    /** A rule for the voucher's merchant, applied: its category is automatic. */
+    private fun categorizeVoucherByRule() = runBlocking {
+        RuleRepository(db, TestClock).create(
+            "MB CREDIT VOUCHER", RuleField.MERCHANT, kind = null, categoryId = groceries, priority = 10, origin = RuleOrigin.MANUAL,
+        )
+        learner.reapplyRules()
+        check(tx(voucher).categoryId == groceries && !tx(voucher).categoryManual)
     }
 
     @Test
@@ -213,6 +316,7 @@ class RefundDetailTest {
         settle { tx(ips).categoryId == otherIncome }
         assertTrue(tx(ips).categoryManual)
         settle { gone("De onde vem isto?") }
+        assertTrue(gone("Ligar a uma despesa"))
         assertTrue(gone("Sempre que aparecer"))
         assertTrue(runBlocking { db.ruleDao().getAll().none { it.origin == RuleOrigin.LEARNED } })
         assertTrue(links().isEmpty())
@@ -293,7 +397,7 @@ class RefundDetailTest {
 
         compose.onNodeWithText("É reembolso de…").performClick()
 
-        waitFor("Não há despesas nos 30 dias antes desta transferência.")
+        waitFor("Não há despesas nos 30 dias antes desta entrada.")
         assertNull(tx(ips).categoryId)
     }
 }

@@ -46,7 +46,7 @@
     <string name="analysis_recurring_confirm_description">Confirmar %s</string>
     <string name="analysis_recurring_ignore_description">Ignorar %s</string>
     <string name="analysis_recurring_reactivate_description">Reativar %s</string>
-    <string name="analysis_refunds">Recebido de pessoas</string>
+    <string name="analysis_refunds">Reembolsos e devoluções</string>
     <string name="analysis_refunds_linked">Reembolsos ligados</string>
     <plurals name="analysis_refunds_to_link">
         <item quantity="one">%d por ligar</item>
@@ -299,6 +299,8 @@
     <string name="transactions_filter_in">Entradas</string>
     <string name="transactions_filter_out">Saídas</string>
     <string name="transactions_clear_filters">Limpar filtros</string>
+    <!-- Análise's «por ligar» list: credits without a category, not linked, not a salary -->
+    <string name="transactions_filter_to_link">Por ligar</string>
     <string name="transactions_pick_category">Mostrar a categoria</string>
     <string name="transactions_all_categories">Todas as categorias</string>
     <string name="transactions_pick_month">Mostrar o mês</string>
@@ -356,8 +358,9 @@
     <string name="refund_question">De onde vem isto?</string>
     <string name="refund_is_refund">É reembolso de…</string>
     <string name="refund_is_income">É rendimento</string>
-    <string name="refund_choose_expense">Escolhe a despesa que esta transferência paga.</string>
-    <string name="refund_no_candidates">Não há despesas nos %d dias antes desta transferência.</string>
+    <string name="refund_choose_expense">Escolhe a despesa que esta entrada paga.</string>
+    <string name="refund_no_candidates">Não há despesas nos %d dias antes desta entrada.</string>
+    <string name="refund_link">Ligar a uma despesa</string>
     <!-- Day, then category -->
     <string name="refund_candidate_detail">%1$s · %2$s</string>
     <string name="refund_linked">Ligado a %s</string>

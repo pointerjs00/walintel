@@ -43,7 +43,7 @@ class RealSamplesTest {
                 assertTrue(first.added > 0, "$label: nothing added")
                 assertEquals(0, importer.import(bytes, "sample.xlsx").added, "$label: reimport added rows")
 
-                val ordered = db.transactionDao().observe("", null, false, null, null, null).first()
+                val ordered = db.transactionDao().observe("", null, false, null, null, null, false, listOf(""), false).first()
                     .map { it.transaction }
                     .sortedWith(compareBy({ it.bookingDate }, { it.orderInDay }))
                 val pairs = ordered.zipWithNext()

@@ -42,6 +42,10 @@ class TransactionRepository @Inject constructor(private val db: WalIntelDatabase
             Direction.OUT -> -1
             null -> null
         },
+        anyExcluded = filter.excludeKinds.isNotEmpty(),
+        // Never an empty IN list.
+        excludedKinds = filter.excludeKinds.map { it.name }.ifEmpty { listOf("") },
+        unlinkedOnly = filter.unlinkedOnly,
     ).distinctUntilChanged()
 
     fun observeMonth(month: YearMonth): Flow<List<TransactionWithCategory>> =

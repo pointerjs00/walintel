@@ -11,6 +11,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import pt.walintel.core.statement.TransactionKind
 import pt.walintel.data.Direction
 import pt.walintel.data.TransactionFilter
 import pt.walintel.ui.captureScreen
@@ -54,6 +55,22 @@ class TransactionsScreenshotTest {
         ),
         ThemeMode.DARK,
         "transactions_list_uncategorized_dark",
+    )
+
+    /** Análise's «por ligar»: its own chip first, ready to be taken off. */
+    @Test
+    fun listToLinkDark() = capture(
+        listState.copy(
+            groups = groupByDay(sampleItems().filter { it.category == null && it.transaction.amountCents > 0 }),
+            filter = TransactionFilter(
+                uncategorizedOnly = true,
+                direction = Direction.IN,
+                excludeKinds = setOf(TransactionKind.SALARY),
+                unlinkedOnly = true,
+            ),
+        ),
+        ThemeMode.DARK,
+        "transactions_list_to_link_dark",
     )
 
     @Test

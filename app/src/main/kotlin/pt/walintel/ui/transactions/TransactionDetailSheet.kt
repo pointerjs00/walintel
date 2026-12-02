@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -87,8 +88,9 @@ import kotlin.math.abs
  * [snackbar] says how many (a sheet is its own window, so the snackbar would sit behind it).
  * Without a question the user stays in the detail.
  *
- * A received transfer left uncategorized asks where it comes from; linking it to an expense also
- * closes the detail, and [snackbar] names the expense.
+ * A credit left uncategorized (not a salary) asks where it comes from, and one with a category
+ * offers «Ligar a uma despesa»; linking it to an expense also closes the detail, and [snackbar]
+ * names the expense.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -184,8 +186,9 @@ fun TransactionDetail(viewModel: DetailViewModel, snackbar: SnackbarHostState) {
  * One movement in a bottom sheet: the amount, name and day; its category (tap to change, and
  * «Repor automática» when chosen by hand); the original description, kind, balance after and any
  * extra columns the statement had; and an editable note, handed to [onNoteChange] as it is typed.
- * [refund] adds the question for a received transfer ([onRefund], [onIncome]), the expense a credit
- * refunds (whose category it then follows, until [onUnlink]) or an expense's split.
+ * [refund] adds the question for an uncategorized credit ([onRefund], [onIncome]), «Ligar a uma
+ * despesa» under a categorized credit's category ([onRefund] too), the expense a credit refunds
+ * (whose category it then follows, until [onUnlink]) or an expense's split.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -214,7 +217,14 @@ fun TransactionDetailSheet(
         ) {
             Header(item, today)
             RefundSection(refund, today, onRefund, onIncome, onUnlink)
-            CategoryCard(item, linked = refund is RefundInfo.RefundOf, onCategory, onReset)
+            CategoryCard(
+                item,
+                linked = refund is RefundInfo.RefundOf,
+                linkable = refund == RefundInfo.Link,
+                onCategory = onCategory,
+                onReset = onReset,
+                onLink = onRefund,
+            )
             DetailsCard(item, today)
             // Each movement has its own field, started from its saved note.
             key(tx.id) { NoteField(tx.note.orEmpty(), onNoteChange) }
@@ -247,15 +257,19 @@ private fun Header(item: TransactionWithCategory, today: LocalDate) {
     }
 }
 
-/** The [refund] card, growing in and out as it comes and goes; nothing without one. */
+/**
+ * The [refund] card, growing in and out as it comes and goes; nothing without one, nor for
+ * [RefundInfo.Link], a line of the category card.
+ */
 @Composable
 private fun RefundSection(
-    refund: RefundInfo?,
+    info: RefundInfo?,
     today: LocalDate,
     onRefund: () -> Unit,
     onIncome: () -> Unit,
     onUnlink: () -> Unit,
 ) {
+    val refund = info.takeUnless { it == RefundInfo.Link }
     val motion = MaterialTheme.motionScheme
     // What to keep showing while it shrinks away.
     val last = remember { mutableStateOf(refund) }
@@ -284,7 +298,7 @@ private fun RefundSection(
                             formatEuros(abs(info.shareCents)),
                         ),
                     )
-                    null -> Unit
+                    RefundInfo.Link, null -> Unit
                 }
             }
         }
@@ -337,10 +351,17 @@ private fun RefundLine(icon: String, text: String) {
 
 /**
  * The movement's category. A [linked] credit has its expense's, so it says that instead of
- * offering to change it.
+ * offering to change it; a [linkable] one ends with «Ligar a uma despesa» ([onLink]).
  */
 @Composable
-private fun CategoryCard(item: TransactionWithCategory, linked: Boolean, onCategory: () -> Unit, onReset: () -> Unit) {
+private fun CategoryCard(
+    item: TransactionWithCategory,
+    linked: Boolean,
+    linkable: Boolean,
+    onCategory: () -> Unit,
+    onReset: () -> Unit,
+    onLink: () -> Unit,
+) {
     val tx = item.transaction
     val categoryName = item.category?.name ?: stringResource(R.string.transactions_uncategorized)
     val description = stringResource(R.string.detail_category_description, categoryName)
@@ -373,20 +394,52 @@ private fun CategoryCard(item: TransactionWithCategory, linked: Boolean, onCateg
             if (!linked) Symbol("chevron_right", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val motion = MaterialTheme.motionScheme
+        // The two lines under the category, each a 48 dp target, close together. The outer one
+        // keeps the card's spacing out when there is neither.
         AnimatedVisibility(
-            visible = tx.categoryManual,
+            visible = tx.categoryManual || linkable,
             enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
             exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec()),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Symbol(if (linked) "link" else "touch_app", size = 18.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    stringResource(if (linked) R.string.refund_follows else R.string.detail_category_manual),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f).padding(start = 8.dp),
-                )
-                if (!linked) TextButton(onClick = onReset) { Text(stringResource(R.string.detail_reset)) }
+            Column {
+                AnimatedVisibility(
+                    visible = tx.categoryManual,
+                    enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
+                    exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec()),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Symbol(if (linked) "link" else "touch_app", size = 18.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            stringResource(if (linked) R.string.refund_follows else R.string.detail_category_manual),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f).padding(start = 8.dp),
+                        )
+                        if (!linked) TextButton(onClick = onReset) { Text(stringResource(R.string.detail_reset)) }
+                    }
+                }
+                AnimatedVisibility(
+                    visible = linkable,
+                    enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
+                    exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec()),
+                ) {
+                    // Lined up with «Escolhida por ti» above it, the whole width a 48 dp target.
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable(role = Role.Button, onClick = onLink),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Symbol("add_link", size = 18.dp, tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            stringResource(R.string.refund_link),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
             }
         }
     }

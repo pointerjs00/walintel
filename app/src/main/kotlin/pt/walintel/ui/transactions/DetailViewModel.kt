@@ -58,8 +58,15 @@ data class RuleQuestion(
 
 /** What the detail says about refunds; a movement with nothing to say has none. */
 sealed interface RefundInfo {
-    /** A received transfer, uncategorized and not linked: «De onde vem isto?». */
+    /** A credit (not a salary), uncategorized and not linked: «De onde vem isto?». */
     data object Ask : RefundInfo
+
+    /**
+     * A credit (not a salary) with an expense or neutral category, automatic or chosen, and not
+     * linked: «Ligar a uma despesa», for when the category given is not the whole story. One in an
+     * income category was said to be income, so it is not offered.
+     */
+    data object Link : RefundInfo
 
     /** A credit linked to [expense]. */
     data class RefundOf(val expense: TransactionEntity) : RefundInfo
@@ -127,7 +134,7 @@ class DetailViewModel @Inject constructor(
             flowOf(null)
         } else {
             combine(transactions.observeOne(id), refunds.observeAll()) { item, links ->
-                item?.let { it to refundInfo(it.transaction, links) }
+                item?.let { it to refundInfo(it, links) }
             }
         }
     }
@@ -241,7 +248,10 @@ class DetailViewModel @Inject constructor(
         appScope.launch { learner.resetToAutomatic(txId) }
     }
 
-    /** «É reembolso de…»: finds the expenses the open credit may refund, then shows them. */
+    /**
+     * «É reembolso de…» or «Ligar a uma despesa»: finds the expenses the open credit may refund,
+     * then shows them.
+     */
     fun chooseExpense() {
         val txId = openId.value ?: return
         viewModelScope.launch {
@@ -283,11 +293,17 @@ class DetailViewModel @Inject constructor(
     /**
      * [links] is credit id → expense id. Amounts, names and days never change, so one read does.
      */
-    private suspend fun refundInfo(tx: TransactionEntity, links: Map<Long, Long>): RefundInfo? {
+    private suspend fun refundInfo(item: TransactionWithCategory, links: Map<Long, Long>): RefundInfo? {
+        val tx = item.transaction
         val expenseId = links[tx.id]
         if (expenseId != null) return transactions.get(listOf(expenseId)).firstOrNull()?.let(RefundInfo::RefundOf)
         if (tx.amountCents > 0) {
-            return RefundInfo.Ask.takeIf { tx.kind == TransactionKind.TRANSFER_IN && tx.categoryId == null }
+            return when {
+                tx.kind == TransactionKind.SALARY -> null
+                tx.categoryId == null -> RefundInfo.Ask
+                item.category?.type == CategoryType.INCOME -> null
+                else -> RefundInfo.Link
+            }
         }
         val credits = transactions.get(links.filterValues { it == tx.id }.keys)
         if (credits.isEmpty()) return null

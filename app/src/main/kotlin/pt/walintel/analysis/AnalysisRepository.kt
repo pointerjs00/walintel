@@ -241,7 +241,7 @@ internal fun computeAnalysis(month: YearMonth, inputs: AnalysisInputs): MonthAna
     val refunds = RefundsSummary(
         receivedCents = credits.filter { it.id in inputs.links }.sumOf { it.amountCents },
         toLinkCount = credits.count {
-            it.kind == TransactionKind.TRANSFER_IN && it.categoryId == null && it.id !in inputs.links
+            it.kind != TransactionKind.SALARY && it.categoryId == null && it.id !in inputs.links
         },
     )
 

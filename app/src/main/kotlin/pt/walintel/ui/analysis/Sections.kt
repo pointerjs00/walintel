@@ -387,7 +387,7 @@ private fun RiseBadge(percent: Int) {
     }
 }
 
-/** «Recebido de pessoas»: the linked refunds' total and the transfers still to link. */
+/** «Reembolsos e devoluções»: the linked refunds' total and the credits still to link. */
 @Composable
 internal fun RefundsSection(refunds: RefundsSummary, onToLink: () -> Unit, modifier: Modifier) {
     SectionCard(modifier) {

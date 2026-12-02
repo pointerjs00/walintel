@@ -65,7 +65,7 @@ class StatementImporterTest {
     @After
     fun tearDown() = db.close()
 
-    private suspend fun all() = db.transactionDao().observe("", null, false, null, null, null).first()
+    private suspend fun all() = db.transactionDao().observe("", null, false, null, null, null, false, listOf(""), false).first()
     private suspend fun latestBalance() = db.transactionDao().observeLatest().first()!!.balanceAfterCents
     private suspend fun importCount() = db.importDao().observeAll().first().size
 

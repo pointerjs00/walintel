@@ -117,6 +117,37 @@ class DetailScreenshotTest {
         Detail(linked, RefundInfo.RefundOf(dinner.transaction))
     }
 
+    // A shop's refund, not a transfer (invented reference).
+    private val voucher = TransactionWithCategory(
+        tx(
+            13, Today.minusDays(2), "MB CREDIT VOUCHER", 6_490,
+            kind = TransactionKind.OTHER,
+            description = "MB CREDIT VOUCHER 1234567/00",
+        ),
+        null,
+    )
+
+    private val voucherByRule = TransactionWithCategory(voucher.transaction.copy(categoryId = Sports.id), Sports)
+
+    private val voucherByHand = TransactionWithCategory(
+        voucher.transaction.copy(categoryId = Sports.id, categoryManual = true),
+        Sports,
+    )
+
+    @Test
+    fun voucherQuestionDark() = capture(ThemeMode.DARK, "refund_voucher_question_dark") { Detail(voucher, RefundInfo.Ask) }
+
+    @Test
+    fun voucherQuestionLight() = capture(ThemeMode.LIGHT, "refund_voucher_question_light") { Detail(voucher, RefundInfo.Ask) }
+
+    @Test
+    fun linkRowDark() = capture(ThemeMode.DARK, "refund_link_row_dark") { Detail(voucherByRule, RefundInfo.Link) }
+
+    @Test
+    fun linkRowManualLight() = capture(ThemeMode.LIGHT, "refund_link_row_manual_light") {
+        Detail(voucherByHand, RefundInfo.Link)
+    }
+
     @Test
     fun refundSplitDark() = capture(ThemeMode.DARK, "refund_split_dark") {
         Detail(dinner, RefundInfo.Split(paidCents = 8_000, receivedCents = 6_000, shareCents = 2_000))

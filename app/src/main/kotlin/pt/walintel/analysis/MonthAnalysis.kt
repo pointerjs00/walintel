@@ -9,8 +9,11 @@ import pt.walintel.core.analysis.Recurring
 import pt.walintel.core.analysis.RecurringState
 import pt.walintel.core.analysis.SmallSpends
 import pt.walintel.core.analysis.WeekdayPattern
+import pt.walintel.core.statement.TransactionKind
 import pt.walintel.core.summary.MonthSummary
 import pt.walintel.core.tips.Tip
+import pt.walintel.data.Direction
+import pt.walintel.data.TransactionFilter
 import pt.walintel.data.db.CategoryEntity
 import java.time.LocalDate
 import java.time.YearMonth
@@ -19,8 +22,17 @@ import java.time.YearMonth
 data class RefundsSummary(
     /** Sum of the linked credits dated in the month. */
     val receivedCents: Long,
-    /** Uncategorized, unlinked TRANSFER_IN credits of the month. */
+    /** Credits of the month waiting for a link: uncategorized, unlinked and not a salary. */
     val toLinkCount: Int,
+)
+
+/** The movements list of [month]'s «por ligar»: the same credits [RefundsSummary.toLinkCount] counts. */
+fun toLinkFilter(month: YearMonth) = TransactionFilter(
+    uncategorizedOnly = true,
+    month = month,
+    direction = Direction.IN,
+    excludeKinds = setOf(TransactionKind.SALARY),
+    unlinkedOnly = true,
 )
 
 /** A category's monthly limit and what the month spent in it (same meaning as the summary). */

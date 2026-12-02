@@ -36,6 +36,8 @@ interface TransactionDao {
     /**
      * [pattern] is already normalized and LIKE-escaped with '\'; empty means no text filter.
      * [fromDay]/[toDay] are inclusive epoch days. [sign] is 1 (in), -1 (out) or null (both).
+     * [excludedKinds] are [TransactionKind][pt.walintel.core.statement.TransactionKind] names left
+     * out (only when [anyExcluded]); [unlinkedOnly] leaves out the credits linked to an expense.
      */
     @Transaction
     @Query(
@@ -47,6 +49,8 @@ interface TransactionDao {
           AND (:fromDay IS NULL OR bookingDate >= :fromDay)
           AND (:toDay IS NULL OR bookingDate <= :toDay)
           AND (:sign IS NULL OR amountCents * :sign > 0)
+          AND (:anyExcluded = 0 OR kind NOT IN (:excludedKinds))
+          AND (:unlinkedOnly = 0 OR id NOT IN (SELECT creditId FROM refund_links))
         ORDER BY bookingDate DESC, orderInDay DESC, id DESC
         """,
     )
@@ -57,6 +61,9 @@ interface TransactionDao {
         fromDay: Long?,
         toDay: Long?,
         sign: Int?,
+        anyExcluded: Boolean,
+        excludedKinds: List<String>,
+        unlinkedOnly: Boolean,
     ): Flow<List<TransactionWithCategory>>
 
     /** Movement [id] with its category; null once it no longer exists. */

@@ -156,7 +156,7 @@ class AnalysisScreenTest {
 
         compose.onNodeWithText("Novembro 2026").assertExists()
         for (title in listOf(
-            "Últimos 6 meses", "Pequenos gastos", "Pagamentos fixos", "Recebido de pessoas",
+            "Últimos 6 meses", "Pequenos gastos", "Pagamentos fixos", "Reembolsos e devoluções",
             "Por dia da semana", "Saldo ao longo do tempo",
         )) {
             compose.onNodeWithText(title).assertExists()
@@ -335,7 +335,13 @@ class AnalysisScreenTest {
         assertEquals(
             listOf(
                 TransactionFilter(text = "Mercado", month = november) to null,
-                TransactionFilter(uncategorizedOnly = true, month = november, direction = Direction.IN) to null,
+                TransactionFilter(
+                    uncategorizedOnly = true,
+                    month = november,
+                    direction = Direction.IN,
+                    excludeKinds = setOf(TransactionKind.SALARY),
+                    unlinkedOnly = true,
+                ) to null,
                 TransactionFilter(month = november) to LocalDate.of(2026, 11, 10),
             ),
             opened,

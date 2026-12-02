@@ -279,8 +279,8 @@ pré-visualização.
   últimos 6, com no máximo um movimento por mês e valores a ±15% da mediana (um débito direto
   basta-lhe 2 meses seguidos). Custo mensal = mediana, custo anual = × 12. O utilizador confirma
   ou ignora cada candidato.
-- **Recebido de pessoas:** o total do mês de transferências recebidas que abatem despesas
-  (reembolsos) e quantas ainda estão por ligar.
+- **Reembolsos e devoluções:** o total do mês das entradas ligadas a despesas (reembolsos e
+  devoluções) e quantas entradas sem categoria (tirando os ordenados) ainda estão por ligar.
 - **Últimos 6 meses:** barras de Saiu com a linha de Entrou. Tocar num mês vai para esse mês.
 - **Saldo ao longo do tempo:** uma linha com o saldo no fim de cada dia (sai de graça do saldo
   após).
@@ -298,10 +298,12 @@ Análise. Cada uma pode ser dispensada.
 - **C. Pequenos gastos:** o total e a projeção anual. O limiar ajusta-se.
 - **D. Orçamentos:** um limite mensal por categoria, com a barra no Início e avisos aos 80% e aos
   100% (ao importar).
-- **E. Reembolsos:** cada transferência recebida por classificar pergunta «É reembolso de…?»
-  (lista as despesas dos 30 dias anteriores, por proximidade de data) ou «É rendimento?». Ao
-  ligar, o crédito herda a categoria da despesa e a despesa mostra «Pagaste 80 €, recebeste
-  60 € → a tua parte: 20 €».
+- **E. Reembolsos:** cada entrada por classificar que não seja ordenado (uma transferência, uma
+  devolução de uma loja, um «MB CREDIT VOUCHER»…) pergunta «É reembolso de…?» (lista as despesas
+  dos 30 dias anteriores, por proximidade de data) ou «É rendimento?». Uma entrada que já tenha
+  categoria de despesa ou neutra (por regra ou à mão) mostra «Ligar a uma despesa». Ao ligar, o
+  crédito herda a categoria da despesa e a despesa mostra «Pagaste 80 €, recebeste 60 € → a tua
+  parte: 20 €».
 - **F. Wishlist ligada à poupança:** «Ao teu ritmo de poupança, juntas isto em N semanas»
   (preço ÷ (média de Sobrou dos 3 meses ÷ 4,345); não aparece se a média ≤ 0) e «≈ N × o teu
   gasto médio numa ida a <a categoria de despesa mais frequente>».

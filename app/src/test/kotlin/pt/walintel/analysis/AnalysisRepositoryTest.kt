@@ -222,6 +222,33 @@ class AnalysisRepositoryTest {
     }
 
     @Test
+    fun anyUnlinkedCreditButTheSalaryIsToLinkAndItsListHasTheSameMovements() = runTest {
+        fun day(d: Int) = LocalDate.of(2026, 11, d)
+        val ids = db.transactionDao().insertAll(
+            listOf(
+                // A shop's refund: no transfer, no category.
+                testTransaction("MB CREDIT VOUCHER 1234567/00", 6_490, day(15), merchant = "MB CREDIT VOUCHER")
+                    .copy(kind = TransactionKind.OTHER),
+                // A salary nobody categorized yet: income, never a refund.
+                testTransaction("ORDENADO EXTRA", 50_000, day(20), merchant = "EMPRESA")
+                    .copy(kind = TransactionKind.SALARY),
+                // Already linked, to an expense still without a category.
+                testTransaction("COMPRA LOJA FICTICIA", -3_000, day(16), merchant = "LOJA FICTICIA"),
+                testTransaction("TRF IPS/R2-SICRANO", 1_500, day(17), merchant = "SICRANO", counterparty = "SICRANO")
+                    .copy(kind = TransactionKind.TRANSFER_IN),
+            ),
+        )
+        val voucher = ids[0]
+        refunds.link(ids[3], ids[2])
+
+        val analysis = repo.analysis(november).first { it.refunds.receivedCents == 1_500L }
+        assertEquals(2, analysis.refunds.toLinkCount)
+
+        val listed = transactions.observe(toLinkFilter(november)).first().map { it.transaction.id }
+        assertEquals(setOf(nov10Credit, voucher), listed.toSet())
+    }
+
+    @Test
     fun dismissingATipTakesItOut() = runTest {
         budgets.set(groceries, 10_000)
         repo.analysis(november).test {

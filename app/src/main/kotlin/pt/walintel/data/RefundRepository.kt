@@ -33,6 +33,10 @@ class RefundRepository @Inject constructor(
      * puts the credit, by hand, in the expense's category (none yet, if the expense has none: it
      * follows once the expense gets one). One transaction.
      *
+     * Any credit can be linked, also one that already has a category, given by a rule or chosen by
+     * hand: linking is the user's own choice, so that category is replaced. It is not kept:
+     * [unlink] hands the credit to the rules, which decide its category again.
+     *
      * @throws IllegalArgumentException unless [creditId] is a credit (amount > 0) and [expenseId] a
      * debit (amount < 0) that both exist.
      */

@@ -24,6 +24,7 @@ import org.robolectric.annotation.Config
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import pt.walintel.categorizing.RuleLearner
+import pt.walintel.core.statement.TransactionKind
 import pt.walintel.data.CategoryRepository
 import pt.walintel.data.RuleRepository
 import pt.walintel.data.TestClock
@@ -165,6 +166,61 @@ class TransactionsViewModelTest {
             vm.clearFilters()
             val all = awaitState { !it.filter.isActive }
             assertEquals(6, all.ids().size)
+        }
+    }
+
+    private val toLink = TransactionFilter(
+        uncategorizedOnly = true,
+        direction = Direction.IN,
+        excludeKinds = setOf(TransactionKind.SALARY),
+        unlinkedOnly = true,
+    )
+
+    /** A salary nobody categorized: «Por ligar» leaves it out. */
+    private fun addUncategorizedSalary() = runBlocking {
+        db.transactionDao().insertAll(
+            listOf(tx(7, Today.minusDays(2), "SICRANO", 10_000, kind = TransactionKind.SALARY, counterparty = "Sicrano")),
+        )
+    }
+
+    /** «Por ligar» stays through month changes; turning «Por classificar» off takes it away. */
+    @Test
+    fun toLinkStaysWithTheMonthAndGoesWithUncategorized() = runTest(dispatcher) {
+        addUncategorizedSalary()
+        val vm = viewModel(toLink)
+        vm.state.test {
+            assertEquals(listOf(3L), awaitState { it.loaded }.ids())
+
+            vm.setMonth(YearMonth.of(2026, 11))
+            val month = awaitState { it.filter.month != null }
+            assertTrue(month.filter.isToLink)
+            assertEquals(listOf(3L), month.ids())
+
+            vm.toggleUncategorized()
+            val off = awaitState { !it.filter.uncategorizedOnly }
+            assertEquals(TransactionFilter(direction = Direction.IN, month = YearMonth.of(2026, 11)), off.filter)
+            assertEquals(listOf(3L, 7L, 5L), off.ids())
+        }
+    }
+
+    @Test
+    fun toLinkGoesWithEntradasOrItsOwnClose() = runTest(dispatcher) {
+        addUncategorizedSalary()
+        val vm = viewModel(toLink)
+        vm.state.test {
+            awaitState { it.loaded }
+
+            vm.setDirection(Direction.OUT)
+            assertFalse(awaitState { it.filter.direction == Direction.OUT }.filter.isToLink)
+        }
+        val closed = viewModel(toLink)
+        closed.state.test {
+            awaitState { it.loaded }
+
+            closed.clearToLink()
+            val state = awaitState { !it.filter.isToLink }
+            assertEquals(TransactionFilter(uncategorizedOnly = true, direction = Direction.IN), state.filter)
+            assertEquals(listOf(3L, 7L), state.ids())
         }
     }
 
