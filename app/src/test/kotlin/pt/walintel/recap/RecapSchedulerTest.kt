@@ -5,12 +5,13 @@ import android.content.Context
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
-import androidx.work.CoroutineWorker
 import androidx.work.ListenableWorker
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.Worker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
+import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,17 +44,27 @@ class RecapSchedulerTest {
     private lateinit var settings: SettingsRepository
     private lateinit var scheduler: RecapScheduler
 
-    /** The worker has its own tests: here it does nothing. */
+    /**
+     * The worker has its own tests: here it does nothing. A plain [Worker] on a [SynchronousExecutor]
+     * (see [setUp]), so it runs and ends inside the call that enqueued it. A worker that ended later
+     * on another thread (a `CoroutineWorker`, or a `Worker` on the default executor) sometimes did so
+     * after [tearDown] had closed WorkManager's database: WorkManager's bookkeeping then failed in a
+     * coroutine, and kotlinx-coroutines-test blamed the next test in the JVM that called `runTest`
+     * («UncaughtExceptionsBeforeTest»).
+     */
     private val idle = object : WorkerFactory() {
         override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters): ListenableWorker =
-            object : CoroutineWorker(appContext, workerParameters) {
-                override suspend fun doWork() = Result.success()
+            object : Worker(appContext, workerParameters) {
+                override fun doWork() = Result.success()
             }
     }
 
     @Before
     fun setUp() {
-        WorkManagerTestInitHelper.initializeTestWorkManager(app, Configuration.Builder().setWorkerFactory(idle).build())
+        WorkManagerTestInitHelper.initializeTestWorkManager(
+            app,
+            Configuration.Builder().setWorkerFactory(idle).setExecutor(SynchronousExecutor()).build(),
+        )
         settings = SettingsRepository(
             PreferenceDataStoreFactory.create(scope = settingsScope) { File(tmp.root, "settings.preferences_pb") },
         )
