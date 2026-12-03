@@ -7,6 +7,7 @@ import pt.walintel.core.analysis.categoryAverages
 import pt.walintel.core.analysis.detectRecurring
 import pt.walintel.core.analysis.inMonth
 import pt.walintel.core.analysis.isComparable
+import pt.walintel.core.analysis.lastCoveredDate
 import pt.walintel.core.analysis.smallSpends
 import pt.walintel.core.analysis.toItem
 import pt.walintel.core.analysis.weekdayPattern
@@ -97,6 +98,8 @@ data class TipInput(
     val recurringStates: Map<String, RecurringState>,
     val thresholds: TipThresholds,
     val dismissed: Set<String>,
+    /** Every movement, for the dates and comparability (see [isComparable]); [movements] by default. */
+    val coverage: List<Movement> = movements,
 )
 
 private const val SMALL_SPENDS_MIN_COUNT = 5
@@ -149,12 +152,14 @@ private fun categoryTotals(ms: List<Movement>, month: YearMonth): Map<Long, Long
         .associate { it.categoryId!! to it.totalCents }
 
 /**
- * Tips for [TipInput.month], only when it is the month of the last movement; empty otherwise.
+ * Tips for [TipInput.month], only when it is the month of the last covered day (see
+ * [lastCoveredDate]: a later card import does not move them); empty otherwise.
  * Sorted by priority (highest first) then key; dismissed keys and ignored fixed costs are left out.
  */
 fun computeTips(input: TipInput): List<Tip> {
     val ms = input.movements
-    val last = ms.maxOfOrNull { it.date } ?: return emptyList()
+    val coverage = input.coverage
+    val last = lastCoveredDate(coverage) ?: return emptyList()
     val month = input.month
     if (YearMonth.from(last) != month) return emptyList()
     val tips = ArrayList<Tip>()
@@ -162,9 +167,9 @@ fun computeTips(input: TipInput): List<Tip> {
 
     // Pace
     val previousMonth = month.minusMonths(1)
-    val previousTotals = if (isComparable(ms, previousMonth)) categoryTotals(ms, previousMonth) else emptyMap()
+    val previousTotals = if (isComparable(coverage, previousMonth)) categoryTotals(ms, previousMonth) else emptyMap()
     val daysLeft = month.lengthOfMonth() - last.dayOfMonth
-    for ((cat, average) in categoryAverages(ms, month)) {
+    for ((cat, average) in categoryAverages(ms, month, coverage)) {
         if (average < input.thresholds.paceMinAverageCents) continue
         val spent = totals[cat] ?: 0L
         val previous = previousTotals[cat] ?: 0L
@@ -199,7 +204,7 @@ fun computeTips(input: TipInput): List<Tip> {
     }
 
     // Small spends
-    val small = smallSpends(ms, month, input.thresholds.smallSpendCents)
+    val small = smallSpends(ms, month, input.thresholds.smallSpendCents, coverage)
     val projection = small.annualProjectionCents
     if (small.count >= SMALL_SPENDS_MIN_COUNT && projection != null) {
         tips += Tip.SmallSpendsTip(small.totalCents, projection, month)

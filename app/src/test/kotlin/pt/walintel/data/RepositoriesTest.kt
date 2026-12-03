@@ -1,6 +1,7 @@
 package pt.walintel.data
 
 import android.app.Application
+import android.database.sqlite.SQLiteConstraintException
 import app.cash.turbine.test
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -10,15 +11,20 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import pt.walintel.categorizing.RuleLearner
 import pt.walintel.core.rules.CategoryType
 import pt.walintel.core.rules.PRIORITY_LEARNED
 import pt.walintel.core.rules.RuleField
 import pt.walintel.core.rules.RuleOrigin
+import pt.walintel.core.statement.Account
+import pt.walintel.data.db.PersonEntity
+import pt.walintel.data.db.PersonRuleEntity
 import pt.walintel.data.db.TransactionWithCategory
 import pt.walintel.data.db.WalIntelDatabase
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -161,6 +167,254 @@ class RepositoriesTest {
             listOf(YearMonth.of(2026, 9), YearMonth.of(2026, 10), nov),
             transactions.observeMonthsWithData().first(),
         )
+    }
+
+    /** CHECK (no person), CARD (no person), MAE1 (Mãe), INES (Inês Exemplo). */
+    private suspend fun insertAccountsAndPeople(): Pair<Long, Long> {
+        val mae = db.personDao().insert(PersonEntity(name = "Mãe"))
+        val ines = db.personDao().insert(PersonEntity(name = "INÊS EXEMPLO"))
+        db.transactionDao().insertAll(
+            listOf(
+                testTransaction(description = "CHECK", orderInDay = 0),
+                testTransaction(description = "CARD", orderInDay = 1).copy(account = Account.MEAL_CARD),
+                testTransaction(description = "MAE1", orderInDay = 2).copy(personId = mae, personShareCents = 400),
+                testTransaction(description = "INES", orderInDay = 3, amountCents = 500).copy(personId = ines),
+            ),
+        )
+        return mae to ines
+    }
+
+    @Test
+    fun accountFilter() = runTest {
+        insertAccountsAndPeople()
+        assertEquals(listOf("CARD"), descriptions(transactions.observe(TransactionFilter(account = Account.MEAL_CARD)).first()))
+        assertEquals(
+            listOf("INES", "MAE1", "CHECK"),
+            descriptions(transactions.observe(TransactionFilter(account = Account.CHECKING)).first()),
+        )
+        assertEquals(4, transactions.observe(TransactionFilter()).first().size)
+    }
+
+    @Test
+    fun personFilter() = runTest {
+        val (mae, ines) = insertAccountsAndPeople()
+        assertEquals(listOf("MAE1"), descriptions(transactions.observe(TransactionFilter(personId = mae)).first()))
+        assertEquals(listOf("INES"), descriptions(transactions.observe(TransactionFilter(personId = ines)).first()))
+    }
+
+    @Test
+    fun noPersonFilter() = runTest {
+        insertAccountsAndPeople()
+        assertEquals(
+            listOf("CARD", "CHECK"),
+            descriptions(transactions.observe(TransactionFilter(noPerson = true)).first()),
+        )
+    }
+
+    @Test
+    fun deletingAPersonClearsTheirMovementsAndRules() = runTest {
+        val (mae, _) = insertAccountsAndPeople()
+        db.personRuleDao().upsert(PersonRuleEntity("C:FULANO DE TAL", mae))
+        db.personDao().delete(mae)
+        assertTrue(transactions.observe(TransactionFilter()).first().none { it.transaction.personId == mae })
+        assertTrue(db.personRuleDao().getAll().isEmpty())
+    }
+
+    @Test
+    fun personNamesAreUniqueIgnoringCase() = runTest {
+        // NOCASE folds ASCII letters only (not «ã»/«Ã»): see the report of Task 3.
+        db.personDao().insert(PersonEntity(name = "Ines Exemplo"))
+        assertFailsWith<SQLiteConstraintException> { db.personDao().insert(PersonEntity(name = "INES EXEMPLO")) }
+    }
+
+    private fun people() = PersonRepository(db, RuleLearner(db, rules))
+
+    @Test
+    fun peopleCreateObserveAndDeleteOnlyWithoutMovements() = runTest {
+        val people = people()
+        val mae = people.create("  Mãe ")
+        val ines = people.create("INÊS EXEMPLO")
+        assertEquals(listOf("INÊS EXEMPLO", "Mãe"), people.observeAll().first().map { it.name })
+        // The same name again is the same person.
+        assertEquals(mae, people.create("Mãe"))
+        assertFailsWith<IllegalArgumentException> { people.create("  ") }
+
+        val (tx) = db.transactionDao().insertAll(listOf(testTransaction(description = "COMPRA")))
+        people.assign(listOf(tx), mae)
+        assertFalse(people.delete(mae))
+        assertTrue(people.delete(ines))
+        assertEquals(listOf("Mãe"), people.observeAll().first().map { it.name })
+
+        people.assign(listOf(tx), null)
+        assertTrue(people.delete(mae))
+        assertEquals(emptyList(), people.observeAll().first())
+    }
+
+    @Test
+    fun assignSetsTheWholeAmountAndSetShareChangesIt() = runTest {
+        val people = people()
+        val mae = people.create("Mãe")
+        val (a, b) = db.transactionDao().insertAll(
+            listOf(testTransaction(description = "A", amountCents = -5_000), testTransaction(description = "B")),
+        )
+        people.assign(listOf(a, b), mae)
+        people.setShare(a, 3_000)
+        people.assign(listOf(a, b), mae)
+        val tx = db.transactionDao().get(a)!!
+        assertEquals(mae, tx.personId)
+        // Assigning always starts from the whole amount.
+        assertNull(tx.personShareCents)
+
+        people.setShare(a, 3_000)
+        assertEquals(3_000, db.transactionDao().get(a)!!.personShareCents)
+        assertNull(db.transactionDao().get(b)!!.personShareCents)
+        people.setShare(a, null)
+        assertNull(db.transactionDao().get(a)!!.personShareCents)
+
+        people.assign(listOf(a), null)
+        assertNull(db.transactionDao().get(a)!!.personId)
+        assertEquals(mae, db.transactionDao().get(b)!!.personId)
+    }
+
+    @Test
+    fun addRuleRemembersTheCounterparty() = runTest {
+        val people = people()
+        val mae = people.create("Mãe")
+        val ines = people.create("INÊS EXEMPLO")
+        people.addRule("C:FULANO DE TAL", mae)
+        people.addRule("C:FULANO DE TAL", ines)
+        assertEquals(listOf(PersonRuleEntity("C:FULANO DE TAL", ines)), db.personRuleDao().getAll())
+    }
+
+    @Test
+    fun assignUnlinksRefund() = runTest {
+        val learner = RuleLearner(db, rules)
+        val refunds = RefundRepository(db, learner)
+        val people = PersonRepository(db, learner)
+        val groceries = categories.create("Supermercado", "cart", 0, CategoryType.EXPENSE)
+        val (expense, credit) = db.transactionDao().insertAll(
+            listOf(
+                testTransaction(description = "COMPRA", amountCents = -3_000, categoryId = groceries, categoryManual = true),
+                testTransaction(description = "TRF IPS/R2-INES EXEMPLO", amountCents = 1_500, counterparty = "INES EXEMPLO"),
+            ),
+        )
+        refunds.link(credit, expense)
+        assertEquals(mapOf(credit to expense), refunds.observeAll().first())
+        assertEquals(groceries, db.transactionDao().get(credit)!!.categoryId)
+
+        val ines = people.create("INÊS EXEMPLO")
+        people.assign(listOf(credit), ines)
+
+        assertEquals(emptyMap(), refunds.observeAll().first())
+        val paid = db.transactionDao().get(credit)!!
+        assertEquals(ines, paid.personId)
+        // Handed back to the rules, as unlinking does.
+        assertNull(paid.categoryId)
+        assertFalse(paid.categoryManual)
+    }
+
+    @Test
+    fun aPaymentFromSomeoneCannotBeLinkedAsARefund() = runTest {
+        val learner = RuleLearner(db, rules)
+        val refunds = RefundRepository(db, learner)
+        val people = PersonRepository(db, learner)
+        val (expense, credit) = db.transactionDao().insertAll(
+            listOf(
+                testTransaction(description = "COMPRA", amountCents = -3_000),
+                testTransaction(description = "TRF IPS/R2-MAE", amountCents = 1_500, counterparty = "MAE"),
+            ),
+        )
+        people.assign(listOf(credit), people.create("Mãe"))
+        assertFailsWith<IllegalArgumentException> { refunds.link(credit, expense) }
+        assertEquals(emptyMap(), refunds.observeAll().first())
+    }
+
+    @Test
+    fun aPurchaseOfSomeoneCannotGetARefund() = runTest {
+        val learner = RuleLearner(db, rules)
+        val refunds = RefundRepository(db, learner)
+        val people = PersonRepository(db, learner)
+        val (expense, credit) = db.transactionDao().insertAll(
+            listOf(
+                testTransaction(description = "COMPRA", amountCents = -3_000),
+                testTransaction(description = "TRF IPS/R2-SICRANO", amountCents = 1_000, counterparty = "SICRANO"),
+            ),
+        )
+        people.assign(listOf(expense), people.create("Tia"))
+        // Only part of it is theirs: still not a purchase a refund may lower.
+        people.setShare(expense, 1_000)
+        assertFailsWith<IllegalArgumentException> { refunds.link(credit, expense) }
+        assertEquals(emptyMap(), refunds.observeAll().first())
+    }
+
+    @Test
+    fun setShareOnlyOnAPurchaseOfSomeoneWithoutRefunds() = runTest {
+        val learner = RuleLearner(db, rules)
+        val refunds = RefundRepository(db, learner)
+        val people = PersonRepository(db, learner)
+        val (nobodys, payment, refunded, credit) = db.transactionDao().insertAll(
+            listOf(
+                testTransaction(description = "COMPRA A", amountCents = -3_000),
+                testTransaction(description = "TRF IPS/R2-TIA", amountCents = 1_500, counterparty = "TIA"),
+                testTransaction(description = "COMPRA B", amountCents = -4_000),
+                testTransaction(description = "TRF IPS/R2-SICRANO", amountCents = 1_000, counterparty = "SICRANO"),
+            ),
+        )
+        val tia = people.create("Tia")
+        people.assign(listOf(payment), tia)
+        // A purchase of nobody, and a payment, have no share.
+        assertFailsWith<IllegalArgumentException> { people.setShare(nobodys, 1_000) }
+        assertFailsWith<IllegalArgumentException> { people.setShare(payment, 1_000) }
+        assertNull(db.transactionDao().get(nobodys)!!.personShareCents)
+        assertNull(db.transactionDao().get(payment)!!.personShareCents)
+
+        // A purchase of someone that still has a refund linked (stored before links were refused):
+        // changing the share would count the refund twice.
+        refunds.link(credit, refunded)
+        db.transactionDao().setPerson(listOf(refunded), tia)
+        assertFailsWith<IllegalArgumentException> { people.setShare(refunded, 1_000) }
+        assertNull(db.transactionDao().get(refunded)!!.personShareCents)
+    }
+
+    @Test
+    fun movementsOfSomeoneAreNeverUncategorized() = runTest {
+        val people = people()
+        val (purchase, payment, _) = db.transactionDao().insertAll(
+            listOf(
+                testTransaction(description = "COMPRA A", amountCents = -3_000),
+                testTransaction(description = "TRF IPS/R2-TIA", amountCents = 1_500, counterparty = "TIA"),
+                testTransaction(description = "COMPRA B", amountCents = -2_000),
+            ),
+        )
+        people.assign(listOf(purchase, payment), people.create("Tia"))
+        assertEquals(listOf("COMPRA B"), descriptions(transactions.observe(TransactionFilter(uncategorizedOnly = true)).first()))
+        assertEquals(1, transactions.observeUncategorizedCount().first())
+    }
+
+    @Test
+    fun assigningAnExpenseUnlinksItsRefunds() = runTest {
+        val learner = RuleLearner(db, rules)
+        val refunds = RefundRepository(db, learner)
+        val people = PersonRepository(db, learner)
+        val groceries = categories.create("Supermercado", "cart", 0, CategoryType.EXPENSE)
+        val (expense, credit, other) = db.transactionDao().insertAll(
+            listOf(
+                testTransaction(description = "COMPRA", amountCents = -3_000, categoryId = groceries, categoryManual = true),
+                testTransaction(description = "TRF IPS/R2-SICRANO", amountCents = 1_000, counterparty = "SICRANO"),
+                testTransaction(description = "OUTRA COMPRA", amountCents = -2_000, categoryId = groceries, categoryManual = true),
+            ),
+        )
+        refunds.link(credit, expense)
+
+        people.assign(listOf(expense, other), people.create("Mãe"))
+
+        assertEquals(emptyMap(), refunds.observeAll().first())
+        val unlinked = db.transactionDao().get(credit)!!
+        assertNull(unlinked.categoryId)
+        assertFalse(unlinked.categoryManual)
+        assertNull(unlinked.personId)
+        // The expense keeps its category.
+        assertEquals(groceries, db.transactionDao().get(expense)!!.categoryId)
     }
 
     @Test

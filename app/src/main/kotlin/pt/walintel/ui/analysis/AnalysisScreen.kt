@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pt.walintel.analysis.MonthAnalysis
 import pt.walintel.analysis.toLinkFilter
 import pt.walintel.core.analysis.RecurringState
+import pt.walintel.core.statement.Account
 import pt.walintel.data.TransactionFilter
 import pt.walintel.platform.rememberXlsxPicker
 import pt.walintel.ui.components.entrance
@@ -248,6 +249,14 @@ private fun Sections(
                 modifier = next(),
             )
         }
+        if (analysis.people.isNotEmpty()) {
+            SettleSection(
+                analysis.people,
+                analysis.personNames,
+                onOpen = { id -> actions.openTransactions(TransactionFilter(personId = id), null) },
+                modifier = next(),
+            )
+        }
         if (analysis.weekday != null || analysis.dailySpend.values.any { it > 0 }) {
             WeekdaySection(
                 weekday = analysis.weekday,
@@ -258,7 +267,8 @@ private fun Sections(
                 modifier = next(),
             )
         }
-        if (showsBalances(analysis)) BalanceSection(analysis.balances, next())
+        val accounts = balanceAccounts(analysis)
+        if (accounts.isNotEmpty()) BalanceSection(analysis.balances, accounts, analysis.cardBalanceValid, next())
         if (analysis.bettingAllTime != null) BettingSection(analysis.betting, analysis.bettingAllTime, next())
     }
 }
@@ -267,8 +277,11 @@ private fun Sections(
 private fun showsHistory(analysis: MonthAnalysis): Boolean =
     analysis.history.count { it.inCents != 0L || it.outCents != 0L } >= 2
 
-/** «Saldo ao longo do tempo» needs history: balances from before this month. */
-private fun showsBalances(analysis: MonthAnalysis): Boolean {
-    val first = analysis.balances.firstOrNull()?.first ?: return false
-    return YearMonth.from(first) < analysis.month
+/**
+ * The accounts «Saldo ao longo do tempo» shows, the checking account first. Each needs history:
+ * balances from before this month.
+ */
+private fun balanceAccounts(analysis: MonthAnalysis): List<Account> = Account.entries.filter { account ->
+    val first = analysis.balances[account]?.firstOrNull()?.first
+    first != null && YearMonth.from(first) < analysis.month
 }

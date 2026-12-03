@@ -31,7 +31,7 @@ class StoredBudgetLines @Inject constructor(
         if (limits.isEmpty()) return emptyList()
         // Archived categories too: their movements still count, as in the analysis.
         val byId = categories.observeAll(includeArchived = true).first().associateBy { it.id }
-        val movements = transactions.observeMonth(month).first().map { it.transaction.toMovement(byId) }
+        val movements = transactions.observeMonth(month).first().map { it.transaction }.toMovements(byId)
         // Budgets limit spending: only expense categories have lines, as on Início.
         val expenseLimits = limits.filterKeys { byId[it]?.type == CategoryType.EXPENSE }
         return budgetAlerts(movements, expenseLimits, month).map { alert ->

@@ -38,12 +38,22 @@ private val seeds = listOf(
     Seed("other", "Outros", "category", CategoryType.EXPENSE),
     Seed("salary", "Ordenado", "work", CategoryType.INCOME),
     Seed("other_income", "Outras entradas", "savings", CategoryType.INCOME),
+    Seed(MEAL_ALLOWANCE_KEY, "Subsídio de refeição", "restaurant", CategoryType.INCOME),
     Seed("own_transfers", "Transferências próprias", "sync_alt", CategoryType.NEUTRAL),
 )
+
+/** The category of the meal card loads that no rule catches (see the importer). */
+const val MEAL_ALLOWANCE_KEY = "meal_allowance"
 
 val defaultCategories: List<DefaultCategory> = seeds.mapIndexed { i, s ->
     DefaultCategory(s.key, s.name, s.icon, i % 12, s.type, s.isBetting)
 }
+
+/**
+ * Default categories that came after the first release: the seeder also adds each one, once, to
+ * installs seeded before it existed.
+ */
+val laterDefaultCategoryKeys: List<String> = listOf(MEAL_ALLOWANCE_KEY)
 
 data class DefaultRule(
     val text: String,

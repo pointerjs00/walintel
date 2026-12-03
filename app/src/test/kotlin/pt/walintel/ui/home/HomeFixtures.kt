@@ -17,6 +17,7 @@ import pt.walintel.core.summary.categoryBars
 import pt.walintel.core.tips.PaceBasis
 import pt.walintel.core.tips.Tip
 import pt.walintel.data.BudgetRepository
+import pt.walintel.data.PersonRepository
 import pt.walintel.data.RecurringRepository
 import pt.walintel.data.RefundRepository
 import pt.walintel.data.RuleRepository
@@ -77,6 +78,7 @@ internal fun analysisRepository(
     CategoryRepository(db),
     BudgetRepository(db.budgetDao()),
     RefundRepository(db, RuleLearner(db, RuleRepository(db, TestClock))),
+    PersonRepository(db, RuleLearner(db, RuleRepository(db, TestClock))),
     RecurringRepository(db.recurringStateDao()),
     TipRepository(db.dismissedTipDao(), TestClock),
     settings,

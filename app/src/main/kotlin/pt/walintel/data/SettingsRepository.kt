@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -140,6 +141,13 @@ class SettingsRepository @Inject constructor(private val dataStore: DataStore<Pr
         dataStore.edit { it[SEEDED] = true }
     }
 
+    /** Whether the later default category [key] was already added (see [DatabaseSeeder]). */
+    override suspend fun isAdded(key: String): Boolean = key in prefs.first()[ADDED_DEFAULTS].orEmpty()
+
+    override suspend fun markAdded(key: String) {
+        dataStore.edit { it[ADDED_DEFAULTS] = it[ADDED_DEFAULTS].orEmpty() + key }
+    }
+
     private companion object {
         const val FIRST_RETRY_DELAY_MS = 500L
         const val MAX_RETRY_DELAY_MS = 30_000L
@@ -147,6 +155,7 @@ class SettingsRepository @Inject constructor(private val dataStore: DataStore<Pr
         val LAST_UPDATE_CHECK = longPreferencesKey("last_update_check")
         val NOTIFIED_VERSION = stringPreferencesKey("notified_version")
         val SEEDED = booleanPreferencesKey("seeded")
+        val ADDED_DEFAULTS = stringSetPreferencesKey("added_default_categories")
         val TIP_SMALL_SPEND_CENTS = longPreferencesKey("tip_small_spend_cents")
         val TIP_PACE_MIN_AVERAGE_CENTS = longPreferencesKey("tip_pace_min_average_cents")
         val TIP_WEEKDAY_FACTOR = doublePreferencesKey("tip_weekday_factor")

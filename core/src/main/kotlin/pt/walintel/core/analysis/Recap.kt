@@ -21,16 +21,16 @@ private const val MIN_PREVIOUS_CENTS = 1000L
  * rise over the previous month (only those with at least 1000 cents then; null when the previous
  * month is not comparable, see [isComparable]); [Recap.topCategory] is
  * the expense category with the largest total. [Recap.needsImport] is true when the last imported
- * movement is more than a day before the end of the month.
+ * movement is more than a day before the end of the month. Comparability is judged on [coverage].
  */
-fun monthRecap(ms: List<Movement>, month: YearMonth, lastMovementDate: LocalDate?): Recap {
+fun monthRecap(ms: List<Movement>, month: YearMonth, lastMovementDate: LocalDate?, coverage: List<Movement> = ms): Recap {
     fun totals(m: YearMonth): Map<Long, Long> = summarizeMonth(ms.inMonth(m).map { it.toItem() }).expenses
         .mapNotNull { t -> t.categoryId?.let { it to t.totalCents } }
         .toMap()
 
     val summary = summarizeMonth(ms.inMonth(month).map { it.toItem() })
     val current = totals(month)
-    val previous = if (isComparable(ms, month.minusMonths(1))) totals(month.minusMonths(1)) else emptyMap()
+    val previous = if (isComparable(coverage, month.minusMonths(1))) totals(month.minusMonths(1)) else emptyMap()
     val rise = current.mapNotNull { (id, cents) ->
         val before = previous[id] ?: return@mapNotNull null
         if (before < MIN_PREVIOUS_CENTS) return@mapNotNull null

@@ -1,6 +1,7 @@
 package pt.walintel.core.analysis
 
 import pt.walintel.core.rules.CategoryType
+import pt.walintel.core.statement.Account
 import pt.walintel.core.summary.SummaryItem
 import pt.walintel.core.summary.summarizeMonth
 import java.math.BigDecimal
@@ -20,13 +21,40 @@ internal fun divideHalfUp(n: Long, d: Long): Long =
 private const val PARTIAL_MONTH_DAYS = 5
 
 /**
- * Whether [month] holds a whole month of data, so comparisons with it make sense. False when the
- * month has no movements; when the month before has none and this month's first movement is after
- * day 5 (the history starts partway through it); or when the month after has none, this is not the
+ * The movements that say which days the history covers: those of the checking account when there
+ * are any (the card alone does not make a month whole), otherwise all of them.
+ *
+ * Coverage is about whether a month has data, not whose spending it is: the functions that judge
+ * it take a `coverage` list, every stored movement (also those wholly someone else's, which the
+ * spending list leaves out). It defaults to the spending list.
+ */
+private fun checkingFirst(ms: List<Movement>): List<Movement> =
+    ms.filter { it.account == Account.CHECKING }.ifEmpty { ms }
+
+/**
+ * The last day the history covers: the date of the latest movement of [checkingFirst] (the
+ * checking account's when there are any; the card alone does not say the account is up to date).
+ * With [month], the last such day in that month; null when it has none. Pass the coverage list.
+ * Every "data up to" date (the pace's day, the tips' month, whether the recap waits for an import)
+ * comes from here, so they all agree with [isComparable].
+ */
+fun lastCoveredDate(coverage: List<Movement>, month: YearMonth? = null): LocalDate? {
+    val covered = checkingFirst(coverage)
+    return (if (month == null) covered else covered.inMonth(month)).maxOfOrNull { it.date }
+}
+
+/**
+ * Whether [month] holds a whole month of data, so comparisons with it make sense. Only the
+ * checking account's movements count when there are any (see [checkingFirst]). Pass the coverage
+ * list: every movement, also those wholly someone else's. False when the month
+ * has no movements; when the month before has none and this month's first movement is after day 5
+ * (the history starts partway through it); or when the month after has none, this is not the
  * latest month with data, and its last movement is more than 5 days before the month's end (a gap
  * in the imports cut it short). The latest month is never penalised for being in progress.
  */
-fun isComparable(ms: List<Movement>, month: YearMonth): Boolean {
+fun isComparable(coverage: List<Movement>, month: YearMonth): Boolean = coveredWhole(checkingFirst(coverage), month)
+
+private fun coveredWhole(ms: List<Movement>, month: YearMonth): Boolean {
     val dates = ms.inMonth(month).map { it.date }
     if (dates.isEmpty()) return false
     val months = ms.mapTo(HashSet()) { YearMonth.from(it.date) }
@@ -38,15 +66,16 @@ fun isComparable(ms: List<Movement>, month: YearMonth): Boolean {
 }
 
 /**
- * Up to 3 months before [month] that are comparable (see [isComparable]), most recent first;
- * months without movements or cut short are skipped.
+ * Up to 3 months before [month] that are comparable (see [isComparable], over [coverage]), most
+ * recent first; months without movements or cut short are skipped.
  */
-internal fun comparableMonthsBefore(ms: List<Movement>, month: YearMonth, count: Int = 3): List<YearMonth> {
-    val earliest = ms.minOfOrNull { YearMonth.from(it.date) } ?: return emptyList()
+internal fun comparableMonthsBefore(coverage: List<Movement>, month: YearMonth, count: Int = 3): List<YearMonth> {
+    val covered = checkingFirst(coverage)
+    val earliest = covered.minOfOrNull { YearMonth.from(it.date) } ?: return emptyList()
     val out = ArrayList<YearMonth>()
     var cursor = month.minusMonths(1)
     while (out.size < count && cursor >= earliest) {
-        if (isComparable(ms, cursor)) out += cursor
+        if (coveredWhole(covered, cursor)) out += cursor
         cursor = cursor.minusMonths(1)
     }
     return out
@@ -75,18 +104,18 @@ fun dailySpend(ms: List<Movement>, month: YearMonth): Map<LocalDate, Long> {
 data class Pace(val day: Int, val spentCents: Long, val previousCents: Long?, val changePercent: Int?)
 
 /**
- * Spend so far in [month] (up to the day of its last movement) against the previous month up to
- * the same day. Null without movements in the month; the previous values are null when the
+ * Spend so far in [month] (up to its last covered day, see [lastCoveredDate]) against the previous
+ * month up to the same day. Null when the month has no covered day (no movements, or only the
+ * card's while the checking account has some); the previous values are null when the
  * previous month is not comparable (see [isComparable]: no movements or cut short), and the
- * percentage is null when the previous spend is <= 0.
+ * percentage is null when the previous spend is <= 0. The month's movements and comparability come
+ * from [coverage]; the spend from [ms].
  */
-fun pace(ms: List<Movement>, month: YearMonth): Pace? {
-    val current = ms.inMonth(month)
-    if (current.isEmpty()) return null
-    val day = current.maxOf { it.date.dayOfMonth }
+fun pace(ms: List<Movement>, month: YearMonth, coverage: List<Movement> = ms): Pace? {
+    val day = lastCoveredDate(coverage, month)?.dayOfMonth ?: return null
     val spent = dailyCumulativeSpend(ms, month)[day - 1]
     val prevMonth = month.minusMonths(1)
-    if (!isComparable(ms, prevMonth)) {
+    if (!isComparable(coverage, prevMonth)) {
         return Pace(day, spent, null, null)
     }
     val previous = dailyCumulativeSpend(ms, prevMonth)[minOf(day, prevMonth.lengthOfMonth()) - 1]
@@ -102,12 +131,12 @@ fun pace(ms: List<Movement>, month: YearMonth): Pace? {
 /**
  * Average per expense category over up to 3 comparable months before [month] (see
  * [comparableMonthsBefore]). A category absent from one of those months counts as 0. Rounded
- * HALF_UP to the cent; empty when no earlier month is comparable.
+ * HALF_UP to the cent; empty when no earlier month is comparable (judged on [coverage]).
  */
-fun categoryAverages(ms: List<Movement>, month: YearMonth): Map<Long, Long> {
+fun categoryAverages(ms: List<Movement>, month: YearMonth, coverage: List<Movement> = ms): Map<Long, Long> {
     val byMonth = ms.groupBy { YearMonth.from(it.date) }
-    val totals = comparableMonthsBefore(ms, month).map { m ->
-        summarizeMonth(byMonth.getValue(m).map { it.toItem() }).expenses
+    val totals = comparableMonthsBefore(coverage, month).map { m ->
+        summarizeMonth(byMonth[m].orEmpty().map { it.toItem() }).expenses
             .filter { it.categoryId != null }
             .associate { it.categoryId!! to it.totalCents }
     }
@@ -156,7 +185,7 @@ fun categoryHistory(ms: List<Movement>, categoryId: Long, endMonth: YearMonth, c
 
 /**
  * Balance after the last movement of each day (ordered by date, orderInDay, id) from [from] to
- * [to]. Days without movements repeat the previous balance; days before the first movement are
+ * [to]. Pass the movements of one account only: balances of different accounts never mix. Days without movements repeat the previous balance; days before the first movement are
  * left out.
  */
 fun endOfDayBalances(ms: List<Movement>, from: LocalDate, to: LocalDate): List<Pair<LocalDate, Long>> {

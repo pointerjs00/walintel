@@ -50,10 +50,11 @@ object EuroSheetTags {
 
 /**
  * Asks for one amount in euros in a bottom sheet: [header], the amount, typed on the number
- * keyboard with a decimal comma («250», «250,5», «1.250,00»), and «Gravar». Anything that is not
- * above zero is refused with a message (shown once the user tries to save, then following the
- * typing). The field starts with [currentCents], if any. [removeLabel] adds a button that calls
- * [onRemove]. The sheet slides away before [onSave] or [onRemove] runs, then calls [onDismiss].
+ * keyboard with a decimal comma («250», «250,5», «1.250,00»), and «Gravar». Anything outside
+ * [range] (above zero, by default) is refused with [error] (shown once the user tries to save, then
+ * following the typing). With [onEmpty], an empty field is an answer too, saved with it. The field
+ * starts with [currentCents], if any. [removeLabel] adds a button that calls [onRemove]. The sheet
+ * slides away before [onSave], [onEmpty] or [onRemove] runs, then calls [onDismiss].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,6 +65,9 @@ fun EuroSheet(
     onDismiss: () -> Unit,
     removeLabel: String? = null,
     onRemove: () -> Unit = {},
+    range: LongRange = 1L..Long.MAX_VALUE,
+    error: String = stringResource(R.string.budget_error),
+    onEmpty: (() -> Unit)? = null,
     header: @Composable () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -81,13 +85,14 @@ fun EuroSheet(
     }
     val amount = rememberTextFieldState(currentCents?.let(::formatEuroInput).orEmpty())
     var triedToSave by rememberSaveable { mutableStateOf(false) }
-    val parsed = parseEuroInput(amount.text.toString())?.takeIf { it > 0 }
-    val showError = triedToSave && parsed == null
+    val empty = amount.text.isBlank() && onEmpty != null
+    val parsed = parseEuroInput(amount.text.toString())?.takeIf { it in range }
+    val showError = triedToSave && parsed == null && !empty
     val save: () -> Unit = {
-        if (parsed != null) {
-            hideThen { onSave(parsed) }
-        } else {
-            triedToSave = true
+        when {
+            empty -> hideThen { onEmpty?.invoke() }
+            parsed != null -> hideThen { onSave(parsed) }
+            else -> triedToSave = true
         }
     }
     val focus = remember { FocusRequester() }
@@ -109,7 +114,7 @@ fun EuroSheet(
                 suffix = { Text(stringResource(R.string.budget_currency)) },
                 isError = showError,
                 supportingText = if (showError) {
-                    { Text(stringResource(R.string.budget_error)) }
+                    { Text(error) }
                 } else {
                     null
                 },

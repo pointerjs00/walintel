@@ -31,6 +31,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import pt.walintel.core.statement.Account
 import pt.walintel.data.BudgetRepository
 import pt.walintel.data.TestClock
 import pt.walintel.data.TestDatabase
@@ -40,6 +41,7 @@ import pt.walintel.data.closeAfterViewModels
 import pt.walintel.data.db.WalIntelDatabase
 import pt.walintel.data.testImporter
 import pt.walintel.data.testSeeder
+import pt.walintel.data.testTransaction
 import pt.walintel.ui.theme.WalIntelTheme
 import java.time.Clock
 import java.time.Instant
@@ -321,5 +323,48 @@ class HomeScreenTest {
         compose.onNodeWithText("Sem movimentos em Outubro 2026.").assertIsDisplayed()
         compose.onNodeWithText("Saldo da conta · a 14 ago 2025").assertIsDisplayed()
         compose.onNodeWithText("2 por classificar").assertIsDisplayed()
+    }
+
+    @Test
+    fun homeShowsCardBalance() {
+        show(sampleHomeState().copy(cardBalanceCents = 12_000, cardBalanceDate = LocalDate.of(2026, 11, 28)))
+
+        compose.onNodeWithText("Conta à ordem · a 29 nov").assertIsDisplayed()
+        compose.onNodeWithText("Cartão refeição · a 28 nov").assertIsDisplayed()
+        compose.onNodeWithText("120,00 €").assertIsDisplayed()
+    }
+
+    @Test
+    fun withoutTheCardTheBalanceStaysAsBefore() {
+        show(sampleHomeState())
+
+        compose.onNodeWithText("Saldo da conta · a 29 nov").assertIsDisplayed()
+        compose.onNodeWithText("Cartão refeição", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun anInvalidCardBalanceHidesTheCardLine() {
+        import(R1, R2, R3)
+        runBlocking {
+            // A purchase before any load: the stored card movements do not start at the card's start.
+            db.transactionDao().insertAll(
+                listOf(
+                    testTransaction("CARTAO 1", -1_000, LocalDate.of(2026, 11, 30), merchant = "RESTAURANTE FICTICIO", key = "MC|1")
+                        .copy(account = Account.MEAL_CARD, balanceAfterCents = -1_000),
+                ),
+            )
+        }
+        start()
+
+        // The analysis has answered: the month's summary is there.
+        waitFor("Saldo da conta · a 29 nov")
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            viewModel.state.value.summary != null
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Saldo da conta · a 29 nov").assertIsDisplayed()
+        compose.onNodeWithText("Cartão refeição", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Conta à ordem", substring = true).assertDoesNotExist()
     }
 }

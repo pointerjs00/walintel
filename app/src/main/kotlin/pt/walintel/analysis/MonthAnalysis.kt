@@ -4,11 +4,13 @@ import pt.walintel.core.analysis.BettingBalance
 import pt.walintel.core.analysis.MerchantTotal
 import pt.walintel.core.analysis.MonthFlow
 import pt.walintel.core.analysis.Pace
+import pt.walintel.core.analysis.PersonBalance
 import pt.walintel.core.analysis.Recap
 import pt.walintel.core.analysis.Recurring
 import pt.walintel.core.analysis.RecurringState
 import pt.walintel.core.analysis.SmallSpends
 import pt.walintel.core.analysis.WeekdayPattern
+import pt.walintel.core.statement.Account
 import pt.walintel.core.statement.TransactionKind
 import pt.walintel.core.summary.MonthSummary
 import pt.walintel.core.tips.Tip
@@ -22,7 +24,10 @@ import java.time.YearMonth
 data class RefundsSummary(
     /** Sum of the linked credits dated in the month. */
     val receivedCents: Long,
-    /** Credits of the month waiting for a link: uncategorized, unlinked and not a salary. */
+    /**
+     * Credits of the month waiting for a link: uncategorized, unlinked, nobody's payment and not a
+     * salary or a load of the meal card.
+     */
     val toLinkCount: Int,
 )
 
@@ -31,8 +36,9 @@ fun toLinkFilter(month: YearMonth) = TransactionFilter(
     uncategorizedOnly = true,
     month = month,
     direction = Direction.IN,
-    excludeKinds = setOf(TransactionKind.SALARY),
+    excludeKinds = setOf(TransactionKind.SALARY, TransactionKind.MEAL_CARD_LOAD),
     unlinkedOnly = true,
+    noPerson = true,
 )
 
 /** A category's monthly limit and what the month spent in it (same meaning as the summary). */
@@ -58,8 +64,16 @@ data class MonthAnalysis(
     val averages: Map<Long, Long>,
     /** The 6 months ending at [month], oldest first. */
     val history: List<MonthFlow>,
-    /** End-of-day balances over the 6 months ending at [month], up to its last movement. */
-    val balances: List<Pair<LocalDate, Long>>,
+    /**
+     * Per account with movements, its end-of-day balances over the 6 months ending at [month], up
+     * to the account's last movement in it. Never a sum of both accounts.
+     */
+    val balances: Map<Account, List<Pair<LocalDate, Long>>>,
+    /**
+     * Whether the stored meal card movements start at the card's start, so their running sum (the
+     * card's balance) never goes negative; true without card movements.
+     */
+    val cardBalanceValid: Boolean,
     val merchants: List<MerchantTotal>,
     val small: SmallSpends,
     /** The largest purchase [small] counts (the tip thresholds' setting). */
@@ -80,4 +94,8 @@ data class MonthAnalysis(
     val recap: Recap,
     /** Every category, archived included, by id. */
     val categories: Map<Long, CategoryEntity>,
+    /** Everyone's balance over the whole history (see [pt.walintel.core.analysis.personBalances]). */
+    val people: List<PersonBalance>,
+    /** The name of everyone in [people], by id. */
+    val personNames: Map<Long, String> = emptyMap(),
 )

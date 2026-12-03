@@ -8,6 +8,7 @@ import pt.walintel.core.rules.RuleField
 import pt.walintel.core.rules.RuleOrigin
 import pt.walintel.core.rules.defaultCategories
 import pt.walintel.core.rules.defaultRules
+import pt.walintel.core.rules.laterDefaultCategoryKeys
 import pt.walintel.core.text.normalize
 import pt.walintel.data.db.CategoryEntity
 import pt.walintel.data.db.RuleEntity
@@ -21,6 +22,11 @@ interface SeedMarker {
     suspend fun isSeeded(): Boolean
 
     suspend fun markSeeded()
+
+    /** Whether the later default category [key] (see [laterDefaultCategoryKeys]) was already added. */
+    suspend fun isAdded(key: String): Boolean
+
+    suspend fun markAdded(key: String)
 }
 
 @Singleton
@@ -38,6 +44,9 @@ class DatabaseSeeder @Inject constructor(
      * was never seeded and has no categories. A user who later deletes every category does not
      * get them back. A database that already has categories (e.g. from before the marker
      * existed) counts as seeded. Calls are serialized, so concurrent calls seed only once.
+     *
+     * Then each of the [laterDefaultCategoryKeys] is added once to an install that lacks it (one
+     * seeded before it existed); like the others, it does not come back once deleted.
      */
     suspend fun seedIfEmpty() {
         if (done) return
@@ -47,8 +56,42 @@ class DatabaseSeeder @Inject constructor(
                 seedWhenNoCategories()
                 marker.markSeeded()
             }
+            for (key in laterDefaultCategoryKeys) {
+                if (!marker.isAdded(key)) {
+                    addWhenMissing(key)
+                    marker.markAdded(key)
+                }
+            }
             done = true
         }
+    }
+
+    /**
+     * Adds the default category [key] at the end, unless a category already has that key. A
+     * category of the user's with the same name (and no key) becomes it instead of a twin, but
+     * only one of the same type (income, for the meal allowance) that is not archived.
+     * Idempotent: running it again changes nothing.
+     */
+    private suspend fun addWhenMissing(key: String) = db.withTransaction {
+        val categories = db.categoryDao()
+        if (categories.byKey(key) != null) return@withTransaction
+        val default = defaultCategories.first { it.key == key }
+        val sameName = categories.unkeyedActiveNamed(default.name, default.type.name)
+        if (sameName != null) {
+            categories.setKey(sameName.id, key)
+            return@withTransaction
+        }
+        categories.insert(
+            CategoryEntity(
+                name = default.name,
+                icon = default.icon,
+                colorIndex = default.colorIndex,
+                type = default.type,
+                sortOrder = categories.maxSortOrder() + 1,
+                isBetting = default.isBetting,
+                key = key,
+            ),
+        )
     }
 
     /**
@@ -70,6 +113,7 @@ class DatabaseSeeder @Inject constructor(
                     type = c.type,
                     sortOrder = index,
                     isBetting = c.isBetting,
+                    key = c.key,
                 )
             },
         )

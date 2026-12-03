@@ -3,6 +3,7 @@ package pt.walintel.core.tips
 import pt.walintel.core.analysis.Movement
 import pt.walintel.core.analysis.RecurringState
 import pt.walintel.core.rules.CategoryType
+import pt.walintel.core.statement.Account
 import pt.walintel.core.statement.TransactionKind
 import java.time.LocalDate
 import java.time.YearMonth
@@ -76,6 +77,17 @@ class TipsTest {
     @Test
     fun `no pace tip without history`() {
         assertTrue(tips(input(listOf(mv(d(11, 17), -90000)))).isEmpty())
+    }
+
+    @Test
+    fun `the card alone does not move the tips to its month`() {
+        // Checking stops on 17 November; the meal card was imported up to 2 December.
+        val card = listOf(mv(d(11, 28), -500), mv(d(12, 2), -500)).map { it.copy(account = Account.MEAL_CARD) }
+        val ms = mealsHistory() + card
+        assertTrue(tips(input(ms, month = YearMonth.of(2026, 12))).isEmpty())
+        val pace = tips(input(ms)).single() as Tip.Pace
+        // Measured up to the checking account's last day.
+        assertEquals(13, pace.daysLeft)
     }
 
     @Test

@@ -2,6 +2,7 @@ package pt.walintel.ui.transactions
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -80,6 +81,7 @@ import kotlinx.coroutines.launch
 import pt.walintel.R
 import pt.walintel.core.format.formatMonthYear
 import pt.walintel.core.format.formatRelativeDay
+import pt.walintel.core.statement.Account
 import pt.walintel.data.Direction
 import pt.walintel.data.TransactionFilter
 import pt.walintel.data.db.CategoryEntity
@@ -90,7 +92,9 @@ import pt.walintel.ui.components.EmptyState
 import pt.walintel.ui.components.PrimaryButton
 import pt.walintel.ui.components.Symbol
 import pt.walintel.ui.components.entrance
+import pt.walintel.ui.components.label
 import pt.walintel.ui.components.rememberFirstScreenfulStagger
+import pt.walintel.ui.components.symbol
 import pt.walintel.ui.theme.WalTheme
 import java.time.LocalDate
 import java.time.YearMonth
@@ -127,6 +131,9 @@ fun TransactionsDestination(
             onCategory = viewModel::setCategory,
             onMonth = viewModel::setMonth,
             onDirection = viewModel::setDirection,
+            onAccount = viewModel::setAccount,
+            onClearPerson = viewModel::clearPerson,
+            onDeletePerson = viewModel::deletePerson,
             onClearFilters = viewModel::clearFilters,
             onClearToLink = viewModel::clearToLink,
             onImport = import,
@@ -140,6 +147,7 @@ fun TransactionsDestination(
             onSelectAll = viewModel::selectAllVisible,
             onClearSelection = viewModel::clearSelection,
             onCategorizeSelection = viewModel::categorizeSelection,
+            onAssignSelection = viewModel::assignSelection,
             focusDay = focusDay,
         )
         SnackbarHost(
@@ -150,15 +158,18 @@ fun TransactionsDestination(
         )
     }
     TransactionDetail(detailViewModel, snackbar)
-    BulkCategorize(viewModel, state.categories, snackbar)
+    BulkCategorize(viewModel, state.categories, snackbar, state.people)
 }
 
-private enum class Picker { CATEGORY, MONTH }
+private enum class Picker { CATEGORY, MONTH, ACCOUNT }
 
 /**
  * The movements list: search, filter chips and the movements grouped by day under sticky headers.
  * [contentPadding] (system bars and the floating bar) is applied inside the list, so rows scroll
  * behind the bar.
+ *
+ * With a person in the filter, [PersonHeader] sits over the list: where the user stands with
+ * them, and their menu ([onDeletePerson]).
  *
  * A long press on a movement starts selecting ([onStartSelection]); while [selection] is not
  * empty a tap selects or deselects ([onToggleSelection]), the [SelectionBar] takes the title's
@@ -181,12 +192,16 @@ fun TransactionsScreen(
     onOpen: (Long) -> Unit,
     modifier: Modifier = Modifier,
     onClearToLink: () -> Unit = {},
+    onAccount: (Account?) -> Unit = {},
     selection: Set<Long> = emptySet(),
     onStartSelection: (Long) -> Unit = {},
     onToggleSelection: (Long) -> Unit = {},
     onSelectAll: () -> Unit = {},
     onClearSelection: () -> Unit = {},
     onCategorizeSelection: () -> Unit = {},
+    onAssignSelection: () -> Unit = {},
+    onClearPerson: () -> Unit = {},
+    onDeletePerson: () -> Unit = {},
     focusDay: LocalDate? = null,
 ) {
     val selecting = selection.isNotEmpty()
@@ -230,6 +245,7 @@ fun TransactionsScreen(
                         onClose = onClearSelection,
                         onSelectAll = onSelectAll,
                         onCategorize = onCategorizeSelection,
+                        onAssign = onAssignSelection,
                     )
                 } else {
                     TitleRow(onImport = onImport, showImport = !noData)
@@ -242,9 +258,12 @@ fun TransactionsScreen(
                     onToggleUncategorized = onToggleUncategorized,
                     onPick = { picker = it },
                     onDirection = onDirection,
+                    onAccount = onAccount,
                     onClearFilters = clearAll,
                     onClearToLink = onClearToLink,
+                    onClearPerson = onClearPerson,
                 )
+                state.person?.let { PersonHeader(it, onDeletePerson) }
             }
         }
         val bottom = contentPadding.calculateBottomPadding()
@@ -296,6 +315,11 @@ fun TransactionsScreen(
             months = state.months,
             selected = state.filter.month,
             onPick = onMonth,
+            onDismiss = { picker = null },
+        )
+        Picker.ACCOUNT -> AccountPicker(
+            selected = state.filter.account,
+            onPick = onAccount,
             onDismiss = { picker = null },
         )
         null -> Unit
@@ -362,8 +386,10 @@ private fun FilterChips(
     onToggleUncategorized: () -> Unit,
     onPick: (Picker) -> Unit,
     onDirection: (Direction?) -> Unit,
+    onAccount: (Account?) -> Unit,
     onClearFilters: () -> Unit,
     onClearToLink: () -> Unit,
+    onClearPerson: () -> Unit,
 ) {
     val filter = state.filter
     val motion = MaterialTheme.motionScheme
@@ -393,6 +419,23 @@ private fun FilterChips(
                     selected = true,
                     onClick = onClearToLink,
                     label = { Text(stringResource(R.string.transactions_filter_to_link)) },
+                    trailingIcon = { Symbol("close", size = InputChipDefaults.IconSize) },
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = motion.defaultEffectsSpec(),
+                        placementSpec = motion.defaultSpatialSpec(),
+                        fadeOutSpec = motion.fastEffectsSpec(),
+                    ),
+                )
+            }
+        }
+        val person = filter.personId?.let { id -> state.people.firstOrNull { it.id == id } }
+        if (person != null) {
+            item(key = "person") {
+                // From Análise's «Acertos»: one person's movements. Tapping it takes it off.
+                InputChip(
+                    selected = true,
+                    onClick = onClearPerson,
+                    label = { Text(stringResource(R.string.transactions_filter_person, person.name)) },
                     trailingIcon = { Symbol("close", size = InputChipDefaults.IconSize) },
                     modifier = Modifier.animateItem(
                         fadeInSpec = motion.defaultEffectsSpec(),
@@ -432,6 +475,33 @@ private fun FilterChips(
                 dropdown = true,
                 modifier = Modifier.animateItem(fadeInSpec = null, placementSpec = motion.defaultSpatialSpec(), fadeOutSpec = null),
             )
+        }
+        item(key = "account") {
+            // In place, where it was picked: «Conta» opens the choice; with one account chosen it
+            // becomes a chip that takes itself off (back to both).
+            Crossfade(
+                targetState = filter.account,
+                animationSpec = motion.defaultEffectsSpec(),
+                modifier = Modifier.animateItem(fadeInSpec = null, placementSpec = motion.defaultSpatialSpec(), fadeOutSpec = null),
+                label = "accountChip",
+            ) { account ->
+                if (account == null) {
+                    Chip(
+                        label = stringResource(R.string.transactions_filter_account),
+                        selected = false,
+                        onClick = { onPick(Picker.ACCOUNT) },
+                        dropdown = true,
+                    )
+                } else {
+                    InputChip(
+                        selected = true,
+                        onClick = { onAccount(null) },
+                        label = { Text(stringResource(account.label)) },
+                        leadingIcon = { Symbol(account.symbol, size = InputChipDefaults.IconSize) },
+                        trailingIcon = { Symbol("close", size = InputChipDefaults.IconSize) },
+                    )
+                }
+            }
         }
         item(key = "in") {
             Chip(
@@ -646,6 +716,25 @@ private fun CategoryPicker(
                 color = category?.let { palette[it.colorIndex.mod(palette.size)] } ?: MaterialTheme.colorScheme.primary,
                 size = 36.dp,
             )
+        }
+    }
+}
+
+@Composable
+private fun AccountPicker(
+    selected: Account?,
+    onPick: (Account?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val all = stringResource(R.string.transactions_all_accounts)
+    PickerSheet(
+        title = stringResource(R.string.transactions_pick_account),
+        options = listOf<Account?>(null) + Account.entries,
+        onPick = onPick,
+        onDismiss = onDismiss,
+    ) { account ->
+        PickerRow(selected = account == selected, label = account?.let { stringResource(it.label) } ?: all) {
+            Symbol(account?.symbol ?: "account_balance_wallet", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

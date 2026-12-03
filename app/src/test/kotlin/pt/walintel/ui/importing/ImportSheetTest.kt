@@ -22,6 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import pt.walintel.core.importing.ImportError
+import pt.walintel.core.statement.Account
 import pt.walintel.importing.Importer
 import pt.walintel.platform.IncomingFile
 import pt.walintel.platform.IncomingFiles
@@ -166,12 +167,12 @@ class ImportSheetTest {
     fun eachErrorHasItsMessage() {
         val messages = mapOf<ImportError?, String>(
             null to "Algo correu mal ao importar. Nada foi gravado. Tenta outra vez.",
-            ImportError.NOT_XLSX to "Não consegui ler este ficheiro. Tem de ser o Excel (.xlsx) que exportas do banco.",
-            ImportError.UNKNOWN_FORMAT to "Este ficheiro não parece um extrato do banco: não encontrei as colunas de data, descrição, valor e saldo.",
+            ImportError.NOT_SPREADSHEET to "Não consegui ler este ficheiro. Tem de ser a folha de cálculo que exportas da conta (.xlsx) ou do cartão refeição (.xls).",
+            ImportError.UNKNOWN_FORMAT to "Este ficheiro não parece um extrato da conta nem do cartão refeição: não encontrei as colunas de data, descrição e valor.",
             ImportError.EMPTY to "O ficheiro não tem movimentos.",
             ImportError.NOTHING_READABLE to "Não consegui ler nenhum movimento deste ficheiro.",
         )
-        var state: ImportUiState by mutableStateOf(ImportUiState.Failed(ImportError.NOT_XLSX))
+        var state: ImportUiState by mutableStateOf(ImportUiState.Failed(ImportError.NOT_SPREADSHEET))
         compose.setContent {
             WalIntelTheme { ImportSheet(state = state, onClassify = {}, onPickAnother = {}, onDismiss = {}) }
         }
@@ -179,6 +180,20 @@ class ImportSheetTest {
             state = ImportUiState.Failed(error)
             compose.onNodeWithText(message).assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun doneSaysWhichAccount() {
+        var state: ImportUiState by mutableStateOf(SampleDone)
+        compose.setContent {
+            WalIntelTheme { ImportSheet(state = state, onClassify = {}, onPickAnother = {}, onDismiss = {}) }
+        }
+        compose.onNodeWithText("Conta à ordem").assertIsDisplayed()
+        compose.onNodeWithText("Cartão refeição").assertDoesNotExist()
+
+        state = ImportUiState.Done(importResult(added = 2, duplicates = 1, categorized = 2, account = Account.MEAL_CARD))
+        compose.onNodeWithText("Cartão refeição").assertIsDisplayed()
+        compose.onNodeWithText("Conta à ordem").assertDoesNotExist()
     }
 
     @Test

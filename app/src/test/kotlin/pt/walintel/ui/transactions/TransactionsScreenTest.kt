@@ -1,12 +1,14 @@
 package pt.walintel.ui.transactions
 
 import android.app.Application
+import android.os.Looper
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
@@ -25,18 +27,14 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import pt.walintel.categorizing.RuleLearner
 import pt.walintel.core.format.formatRelativeDay
+import pt.walintel.core.statement.Account
 import pt.walintel.core.statement.TransactionKind
 import pt.walintel.data.Direction
-import pt.walintel.data.CategoryRepository
-import pt.walintel.data.RefundRepository
-import pt.walintel.data.RuleRepository
-import pt.walintel.data.TestClock
 import pt.walintel.data.TestDatabase
 import pt.walintel.data.TransactionFilter
-import pt.walintel.data.TransactionRepository
 import pt.walintel.data.closeAfterViewModels
 import pt.walintel.data.db.WalIntelDatabase
 import pt.walintel.data.own
@@ -72,23 +70,8 @@ class TransactionsScreenTest {
     }
 
     private fun start(filter: TransactionFilter = TransactionFilter(), focusDay: LocalDate? = null) {
-        val viewModel = TransactionsViewModel(
-            initialFilter = filter,
-            transactions = TransactionRepository(db),
-            categories = CategoryRepository(db),
-            learner = RuleLearner(db, RuleRepository(db, TestClock)),
-            appScope = appScope,
-            clock = FixedClock,
-            computeDispatcher = Dispatchers.Default,
-        ).also { store.own(it) }
-        val detail = DetailViewModel(
-            transactions = TransactionRepository(db),
-            categories = CategoryRepository(db),
-            learner = RuleLearner(db, RuleRepository(db, TestClock)),
-            refunds = RefundRepository(db, RuleLearner(db, RuleRepository(db, TestClock))),
-            appScope = appScope,
-            clock = FixedClock,
-        ).also { store.own(it) }
+        val viewModel = store.own(transactionsViewModel(db, appScope, filter))
+        val detail = store.own(detailViewModel(db, appScope))
         compose.setContent {
             WalIntelTheme { TransactionsDestination(filter, PaddingValues(), viewModel, detail, focusDay = focusDay) }
         }
@@ -261,5 +244,57 @@ class TransactionsScreenTest {
         waitFor("COMPRA TASCA DO BAIRRO")
         compose.onNodeWithText("COMPRA TASCA DO BAIRRO").assertIsDisplayed()
         compose.onNodeWithText("Descrição original").assertIsDisplayed()
+    }
+
+    /** The sample movements plus a meal card purchase at an invented canteen. */
+    private fun seedWithCard() {
+        seed()
+        runBlocking {
+            db.transactionDao().insertAll(listOf(tx(9, Today.minusDays(2), "CANTINA EXEMPLO", -900).copy(account = Account.MEAL_CARD)))
+        }
+    }
+
+    /** Waits for [condition], letting the database's answers reach the main thread. */
+    private fun settle(condition: () -> Boolean) = compose.waitUntil(5_000) {
+        shadowOf(Looper.getMainLooper()).idle()
+        condition()
+    }
+
+    private fun count(text: String) = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().size
+
+    @Test
+    fun cardRowShowsIndicator() {
+        seedWithCard()
+        start()
+        waitFor("Cantina Exemplo")
+
+        // Only the card's row has the indicator.
+        val indicators = compose.onAllNodes(hasContentDescription("Cartão refeição"), useUnmergedTree = true)
+        settle { indicators.fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithContentDescription("Cantina Exemplo", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun accountFilterChipRemovable() {
+        seedWithCard()
+        start()
+        waitFor("Cantina Exemplo")
+
+        compose.onNodeWithText("Conta").performClick()
+        compose.onNodeWithText("Todas").assertIsDisplayed()
+        compose.onNodeWithText("Conta à ordem").assertIsDisplayed()
+        compose.onNodeWithText("Cartão refeição").performClick()
+
+        // Only the card's movements, and a chip that says so.
+        settle { count("Pingo Doce M") == 0 && count("Cartão refeição") == 1 }
+        compose.onNodeWithText("Cantina Exemplo").assertIsDisplayed()
+        // At the start of the chips, scrolled away from the account's chip.
+        compose.onNodeWithText("Limpar filtros").assertExists()
+
+        compose.onNodeWithText("Cartão refeição").performClick()
+
+        settle { count("Pingo Doce M") == 1 && count("Cartão refeição") == 0 }
+        compose.onNodeWithText("Conta").assertIsDisplayed()
+        compose.onNodeWithText("Limpar filtros").assertDoesNotExist()
     }
 }

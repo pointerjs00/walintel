@@ -1,14 +1,18 @@
 package pt.walintel.core.importing
 
+import pt.walintel.core.statement.Account
 import pt.walintel.core.statement.InvalidReason
+import pt.walintel.core.statement.TransactionKind
 import pt.walintel.core.statement.key
 import pt.walintel.core.statement.parseStatement
 import pt.walintel.core.testing.defaultCategoryId
 import pt.walintel.core.testing.defaultRuleSpecs
 import pt.walintel.core.testing.xlsxOf
+import pt.walintel.core.xls.TestXls
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 
 class ImportPlanTest {
     private val header = listOf(
@@ -76,7 +80,7 @@ class ImportPlanTest {
 
     @Test
     fun readStatementMapsErrors() {
-        assertEquals(ImportError.NOT_XLSX, errorOf("olá".toByteArray()))
+        assertEquals(ImportError.NOT_SPREADSHEET, errorOf("olá".toByteArray()))
         assertEquals(
             ImportError.UNKNOWN_FORMAT,
             errorOf(xlsxOf(listOf(listOf("Nome", "Idade"), listOf("Ana", "30")))),
@@ -91,5 +95,73 @@ class ImportPlanTest {
         val st = readStatement(xlsxOf(listOf(header, r1, r2)))
         assertEquals(2, st.rows.size)
         assertEquals(0, st.invalid.size)
+    }
+
+    @Test
+    fun checkingKeyUnchanged() {
+        val row = statement(r1).rows.single()
+        assertEquals(Account.CHECKING, row.account)
+        assertEquals("2026-11-29|2026-11-29|COMPRACONTINENTEBAIXA12345601|-3200|116800", row.key())
+    }
+
+    private val cardHeader = listOf("Data Operação", "Data Valor", "Descrição", "Montante")
+
+    private fun cardFile(vararg rows: List<String?>): ByteArray =
+        TestXls.build(listOf(listOf("Movimentos do cartão"), cardHeader) + rows.toList())
+
+    @Test
+    fun cardXlsParsesAsMealCard() {
+        val st = readStatement(cardFile(listOf("03-11-2026", "03-11-2026", "PASTELARIA EXEMPLO", "-3,20 EUR")))
+        assertEquals(Account.MEAL_CARD, st.account)
+        assertEquals(Account.MEAL_CARD, st.rows.single().account)
+    }
+
+    @Test
+    fun unknownXlsIsUnknownFormat() {
+        val bytes = TestXls.build(listOf(listOf("Nome", "Idade"), listOf("Ana", "30")))
+        assertEquals(ImportError.UNKNOWN_FORMAT, errorOf(bytes))
+    }
+
+    @Test
+    fun cardXlsWithoutRowsIsEmpty() {
+        assertEquals(ImportError.EMPTY, errorOf(cardFile()))
+    }
+
+    @Test
+    fun xlsxStillParsesAsChecking() {
+        val st = readStatement(xlsxOf(listOf(header, r1, r2)))
+        assertEquals(Account.CHECKING, st.account)
+        assertEquals(listOf(Account.CHECKING, Account.CHECKING), st.rows.map { it.account })
+    }
+
+    @Test
+    fun garbageIsNotSpreadsheet() {
+        assertEquals(ImportError.NOT_SPREADSHEET, errorOf("olá".toByteArray()))
+        assertEquals(ImportError.NOT_SPREADSHEET, errorOf(ByteArray(0)))
+        val card = cardFile(listOf("03-11-2026", "03-11-2026", "PASTELARIA EXEMPLO", "-3,20 EUR"))
+        assertEquals(ImportError.NOT_SPREADSHEET, errorOf(card.copyOf(600)))
+        assertEquals(ImportError.NOT_SPREADSHEET, errorOf(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 1, 2, 3)))
+    }
+
+    @Test
+    fun cardPlanKinds() {
+        val st = readStatement(
+            cardFile(
+                listOf("03-11-2026", "03-11-2026", "Pastelaria  Exemplo", "-3,20 EUR"),
+                listOf("02-11-2026", "02-11-2026", "CARREGAMENTO CARTÃO", "150,00 EUR"),
+            ),
+        )
+        val plan = planImport(st, emptySet(), defaultRuleSpecs())
+        assertEquals(2, plan.newRows.size)
+        val (purchase, load) = plan.newRows
+        assertEquals(TransactionKind.PURCHASE, purchase.parsed.kind)
+        assertEquals("PASTELARIA EXEMPLO", purchase.parsed.merchant)
+        assertNull(purchase.parsed.counterparty)
+        assertNull(purchase.parsed.code)
+        assertEquals(TransactionKind.MEAL_CARD_LOAD, load.parsed.kind)
+        assertEquals("CARREGAMENTO CARTAO", load.parsed.merchant)
+        assertNull(load.parsed.counterparty)
+        assertNull(load.parsed.code)
+        assertEquals("MC|2026-11-03|2026-11-03|PASTELARIAEXEMPLO|-320|0", purchase.key)
     }
 }

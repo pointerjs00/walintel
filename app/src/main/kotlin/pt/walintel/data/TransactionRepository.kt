@@ -4,6 +4,8 @@ import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import pt.walintel.core.importing.runningBalances
+import pt.walintel.core.statement.Account
 import pt.walintel.core.text.normalize
 import pt.walintel.data.db.TransactionEntity
 import pt.walintel.data.db.TransactionWithCategory
@@ -46,6 +48,9 @@ class TransactionRepository @Inject constructor(private val db: WalIntelDatabase
         // Never an empty IN list.
         excludedKinds = filter.excludeKinds.map { it.name }.ifEmpty { listOf("") },
         unlinkedOnly = filter.unlinkedOnly,
+        account = filter.account?.name,
+        personId = filter.personId,
+        noPerson = filter.noPerson,
     ).distinctUntilChanged()
 
     fun observeMonth(month: YearMonth): Flow<List<TransactionWithCategory>> =
@@ -57,7 +62,22 @@ class TransactionRepository @Inject constructor(private val db: WalIntelDatabase
     /** Every movement, oldest first (bookingDate, orderInDay, id). */
     fun observeAll(): Flow<List<TransactionEntity>> = dao.observeAll().distinctUntilChanged()
 
+    /** The latest movement of either account. */
     fun observeLatest(): Flow<TransactionEntity?> = dao.observeLatest().distinctUntilChanged()
+
+    /** The latest movement of [account]: its balance is the account's. */
+    fun observeLatest(account: Account): Flow<TransactionEntity?> =
+        dao.observeLatestIn(account.name).distinctUntilChanged()
+
+    /**
+     * Whether the stored meal card movements start at the card's start: their running sum from 0,
+     * oldest first (by day, order in the day, then id), never goes negative (see
+     * [runningBalances]); true without card movements. The same as
+     * [MonthAnalysis.cardBalanceValid][pt.walintel.analysis.MonthAnalysis.cardBalanceValid], without
+     * waiting for any month's analysis.
+     */
+    fun observeCardBalanceValid(): Flow<Boolean> =
+        dao.observeMealCardAmounts().map { runningBalances(it) != null }.distinctUntilChanged()
 
     /** Every movement whose category is left to the rules; emits again when movements change. */
     fun observeNonManual(): Flow<List<TransactionEntity>> = dao.observeNonManual().distinctUntilChanged()

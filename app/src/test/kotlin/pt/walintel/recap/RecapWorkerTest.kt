@@ -35,6 +35,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import pt.walintel.core.analysis.Recap
+import pt.walintel.core.statement.Account
 import pt.walintel.data.CategoryRepository
 import pt.walintel.data.SettingsRepository
 import pt.walintel.data.TestDatabase
@@ -220,6 +221,22 @@ class RecapWorkerTest {
         run(LocalDate.of(2026, 12, 1))
         assertEquals("Importa o extrato para fechar novembro.", posted().single().text())
         assertEquals(november, recorded())
+    }
+
+    @Test
+    fun aCardImportedLaterDoesNotCloseTheCheckingMonth() {
+        // Checking stops on 15 November; the meal card was imported up to 2 December.
+        seed(lastDay = 15)
+        runBlocking {
+            db.transactionDao().insertAll(
+                listOf(
+                    testTransaction("CARTAO A", -800, LocalDate.of(2026, 11, 29), key = "MC|A").copy(account = Account.MEAL_CARD),
+                    testTransaction("CARTAO B", -800, LocalDate.of(2026, 12, 2), key = "MC|B").copy(account = Account.MEAL_CARD),
+                ),
+            )
+        }
+        run(LocalDate.of(2026, 12, 3))
+        assertEquals("Importa o extrato para fechar novembro.", posted().single().text())
     }
 
     @Test

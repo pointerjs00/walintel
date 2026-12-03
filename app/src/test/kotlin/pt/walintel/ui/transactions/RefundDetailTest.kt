@@ -33,12 +33,15 @@ import pt.walintel.core.rules.RuleField
 import pt.walintel.core.rules.RuleOrigin
 import pt.walintel.core.statement.TransactionKind
 import pt.walintel.data.CategoryRepository
+import pt.walintel.data.PersonRepository
 import pt.walintel.data.RefundRepository
 import pt.walintel.data.RuleRepository
 import pt.walintel.data.TestClock
 import pt.walintel.data.TestDatabase
 import pt.walintel.data.TransactionRepository
 import pt.walintel.data.closeAfterViewModels
+import pt.walintel.data.db.PersonEntity
+import pt.walintel.data.db.RefundLinkEntity
 import pt.walintel.data.db.WalIntelDatabase
 import pt.walintel.data.own
 import pt.walintel.data.testSeeder
@@ -119,7 +122,7 @@ class RefundDetailTest {
 
     private fun show(txId: Long): DetailViewModel {
         val viewModel = store.own(
-            DetailViewModel(TransactionRepository(db), CategoryRepository(db), learner, refunds, appScope, FixedClock),
+            DetailViewModel(TransactionRepository(db), CategoryRepository(db), learner, refunds, PersonRepository(db, learner), appScope, FixedClock),
         )
         val snackbar = SnackbarHostState()
         compose.setContent {
@@ -159,6 +162,40 @@ class RefundDetailTest {
         compose.onNodeWithText("De onde vem isto?").assertIsDisplayed()
         compose.onNodeWithText("É reembolso de…").assertIsDisplayed()
         compose.onNodeWithText("É rendimento").assertIsDisplayed()
+    }
+
+    @Test
+    fun aPaymentFromSomeoneNeverAsksNorOffersToLink() {
+        runBlocking {
+            val mae = db.personDao().insert(PersonEntity(name = "Mãe"))
+            db.transactionDao().setPerson(listOf(ips), mae)
+        }
+        show(ips)
+        assertTrue(gone("De onde vem isto?"))
+        assertTrue(gone("É reembolso de…"))
+        assertTrue(gone("Ligar a uma despesa"))
+    }
+
+    @Test
+    fun theSplitOfASharedPurchaseCountsOnlyTheOwnShare() {
+        val shared = 110L
+        val refund = 111L
+        runBlocking {
+            val mae = db.personDao().insert(PersonEntity(name = "Mãe"))
+            db.transactionDao().insertAll(
+                listOf(
+                    // 50 €, 30 € of it the Mãe's; then a refund of 10 €.
+                    tx(shared, LocalDate.of(2026, 11, 19), "LOJA PARTILHADA", -5_000, meals)
+                        .copy(personId = mae, personShareCents = 3_000),
+                    tx(refund, LocalDate.of(2026, 11, 20), "SICRANO", 1_000, kind = TransactionKind.TRANSFER_IN, orderInDay = 1),
+                ),
+            )
+            // Stored before a purchase of someone stopped taking refunds: the detail still adds up.
+            db.refundLinkDao().upsert(RefundLinkEntity(refund, shared))
+        }
+        show(shared)
+
+        waitFor("Pagaste 20,00 €, recebeste 10,00 € → a tua parte: 10,00 €")
     }
 
     @Test
@@ -388,6 +425,22 @@ class RefundDetailTest {
         settle { tx(ips).categoryId != null }
         val created = runBlocking { db.categoryDao().observeAll(true).first().single { it.name == "Explicações" } }
         assertEquals(CategoryType.INCOME, created.type)
+    }
+
+    @Test
+    fun aPurchaseOfSomeoneIsNeverOfferedAsTheExpenseOfARefund() {
+        runBlocking {
+            val tia = db.personDao().insert(PersonEntity(name = "Tia"))
+            db.transactionDao().setPerson(listOf(dinner), tia)
+            // Even when only part of it is theirs.
+            db.transactionDao().setPersonShare(dinner, 2_000)
+        }
+        val viewModel = show(ips)
+
+        compose.onNodeWithText("É reembolso de…").performClick()
+
+        waitFor("Não há despesas nos 30 dias antes desta entrada.")
+        assertEquals(emptyList(), viewModel.state.value.refundCandidates)
     }
 
     @Test

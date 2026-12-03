@@ -5,6 +5,7 @@ import pt.walintel.core.text.normalize
 
 enum class TransactionKind {
     PURCHASE, TRANSFER_IN, TRANSFER_OUT, SALARY, DIRECT_DEBIT, WITHDRAWAL, REFUND, FEE, OTHER,
+    MEAL_CARD_LOAD,
 }
 
 /**

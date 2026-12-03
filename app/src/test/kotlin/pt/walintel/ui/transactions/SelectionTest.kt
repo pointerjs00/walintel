@@ -32,13 +32,11 @@ import org.robolectric.annotation.Config
 import pt.walintel.categorizing.RuleLearner
 import pt.walintel.core.rules.RuleOrigin
 import pt.walintel.core.statement.TransactionKind
-import pt.walintel.data.CategoryRepository
 import pt.walintel.data.RefundRepository
 import pt.walintel.data.RuleRepository
 import pt.walintel.data.TestClock
 import pt.walintel.data.TestDatabase
 import pt.walintel.data.TransactionFilter
-import pt.walintel.data.TransactionRepository
 import pt.walintel.data.closeAfterViewModels
 import pt.walintel.data.db.WalIntelDatabase
 import pt.walintel.data.own
@@ -97,18 +95,8 @@ class SelectionTest {
     }
 
     private fun start(filter: TransactionFilter = TransactionFilter()): TransactionsViewModel {
-        val learner = RuleLearner(db, RuleRepository(db, TestClock))
-        val viewModel = TransactionsViewModel(
-            initialFilter = filter,
-            transactions = TransactionRepository(db),
-            categories = CategoryRepository(db),
-            learner = learner,
-            appScope = appScope,
-            clock = FixedClock,
-            computeDispatcher = Dispatchers.Default,
-        ).also { store.own(it) }
-        val detail = DetailViewModel(TransactionRepository(db), CategoryRepository(db), learner, RefundRepository(db, learner), appScope, FixedClock)
-            .also { store.own(it) }
+        val viewModel = store.own(transactionsViewModel(db, appScope, filter))
+        val detail = store.own(detailViewModel(db, appScope))
         compose.setContent {
             WalIntelTheme { TransactionsDestination(filter, PaddingValues(), viewModel, detail) }
         }

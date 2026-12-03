@@ -1,6 +1,7 @@
 package pt.walintel.ui.transactions
 
 import android.content.res.Resources
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import pt.walintel.R
 import pt.walintel.data.db.CategoryEntity
+import pt.walintel.data.db.PersonEntity
 import pt.walintel.ui.categories.CategoryDraft
 import pt.walintel.ui.categories.CategoryEditor
 import pt.walintel.ui.components.Symbol
@@ -48,22 +50,30 @@ import pt.walintel.ui.theme.WalTheme
 
 /**
  * Takes the place of the Movements title while movements are selected: ✕ ([onClose]), how many
- * are selected, «Selecionar tudo» ([onSelectAll], the movements the list shows now) and
- * «Categorizar» ([onCategorize]).
+ * are selected, «Selecionar tudo» ([onSelectAll], the movements the list shows now), «É de…»
+ * ([onAssign]) and «Categorizar» ([onCategorize]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SelectionBar(count: Int, onClose: () -> Unit, onSelectAll: () -> Unit, onCategorize: () -> Unit, modifier: Modifier = Modifier) {
+fun SelectionBar(
+    count: Int,
+    onClose: () -> Unit,
+    onSelectAll: () -> Unit,
+    onCategorize: () -> Unit,
+    modifier: Modifier = Modifier,
+    onAssign: () -> Unit = {},
+) {
     val close = stringResource(R.string.selection_close)
     val selectAll = stringResource(R.string.selection_select_all)
+    val assign = stringResource(R.string.selection_assign)
     Row(
-        modifier.fillMaxWidth().height(64.dp).padding(start = 4.dp, end = 16.dp),
+        modifier.fillMaxWidth().height(64.dp).padding(start = 4.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onClose, modifier = Modifier.semantics { contentDescription = close }) { Symbol("close") }
         Text(
             pluralStringResource(R.plurals.selection_count, count, count),
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleSmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
@@ -81,8 +91,17 @@ fun SelectionBar(count: Int, onClose: () -> Unit, onSelectAll: () -> Unit, onCat
                 Symbol("select_all")
             }
         }
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+            tooltip = { PlainTooltip { Text(assign) } },
+            state = rememberTooltipState(),
+        ) {
+            IconButton(onClick = onAssign, modifier = Modifier.semantics { contentDescription = assign }) {
+                Symbol("person_add")
+            }
+        }
         // Text only: with an icon the count no longer fits at 400dp.
-        Button(onClick = onCategorize, modifier = Modifier.padding(start = 4.dp)) {
+        Button(onClick = onCategorize, contentPadding = PaddingValues(horizontal = 16.dp)) {
             Text(stringResource(R.string.selection_categorize))
         }
     }
@@ -91,10 +110,16 @@ fun SelectionBar(count: Int, onClose: () -> Unit, onSelectAll: () -> Unit, onCat
 /**
  * The rest of categorizing a selection in [viewModel]: the category picker (with «Nova»), the rule
  * question and, once written, a snackbar in [snackbar] (see [bulkMessage]). When something changed
- * (a movement or a rule) there is also a confirm vibration and «Desfazer».
+ * (a movement or a rule) there is also a confirm vibration and «Desfazer». Also the person picker
+ * of «É de…» (with «Nova pessoa») and its snackbar (see [assignedMessage]).
  */
 @Composable
-fun BulkCategorize(viewModel: TransactionsViewModel, categories: List<CategoryEntity>, snackbar: SnackbarHostState) {
+fun BulkCategorize(
+    viewModel: TransactionsViewModel,
+    categories: List<CategoryEntity>,
+    snackbar: SnackbarHostState,
+    people: List<PersonEntity> = emptyList(),
+) {
     val bulk by viewModel.bulk.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
     val resources = LocalResources.current
@@ -112,8 +137,35 @@ fun BulkCategorize(viewModel: TransactionsViewModel, categories: List<CategoryEn
                         if (result == SnackbarResult.ActionPerformed) viewModel.undo(event.undo)
                     }
                 }
+                is TransactionsEvent.Assigned -> {
+                    if (event.count > 0) haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    val message = assignedMessage(resources, event.count, event.creditsSkipped, event.refundedSkipped) ?: return@collect
+                    launch { snackbar.showSnackbar(message, duration = SnackbarDuration.Long) }
+                }
             }
         }
+    }
+    var creatingPerson by rememberSaveable { mutableStateOf(false) }
+    if (bulk.pickingPerson) {
+        PersonPickerSheet(
+            people = people,
+            selectedId = null,
+            onPick = viewModel::pickPersonForSelection,
+            onNew = {
+                viewModel.closePersonPicker()
+                creatingPerson = true
+            },
+            onDismiss = viewModel::closePersonPicker,
+        )
+    }
+    if (creatingPerson) {
+        PersonNameDialog(
+            onCreate = { name ->
+                creatingPerson = false
+                viewModel.createPersonForSelection(name)
+            },
+            onDismiss = { creatingPerson = false },
+        )
     }
     var creating by rememberSaveable { mutableStateOf(false) }
     if (bulk.picking) {
@@ -169,5 +221,35 @@ internal fun bulkMessage(resources: Resources, count: Int, linkedSkipped: Int, r
         resources.getString(R.string.selection_two_messages, changed, skipped)
     } else {
         changed ?: skipped
+    }
+}
+
+/**
+ * What «É de…» says: how many purchases are now someone's ([count]) and how many selected credits
+ * and purchases with refunds linked were left out. Null with nothing to say.
+ */
+internal fun assignedMessage(resources: Resources, count: Int, creditsSkipped: Int, refundedSkipped: Int): String? {
+    val assigned = if (count > 0) resources.getQuantityString(R.plurals.selection_assigned, count, count) else null
+    val credits = if (creditsSkipped > 0) {
+        resources.getQuantityString(R.plurals.selection_skipped_credits, creditsSkipped, creditsSkipped)
+    } else {
+        null
+    }
+    val refunded = if (refundedSkipped > 0) {
+        resources.getQuantityString(R.plurals.selection_skipped_refunded, refundedSkipped, refundedSkipped)
+    } else {
+        null
+    }
+    val left = if (credits != null && refunded != null) {
+        resources.getString(R.string.selection_skipped_both, credits, refunded)
+    } else {
+        credits ?: refunded
+    }
+    val total = creditsSkipped + refundedSkipped
+    val skipped = left?.let { resources.getQuantityString(R.plurals.selection_skipped, total, it) }
+    return if (assigned != null && skipped != null) {
+        resources.getString(R.string.selection_two_messages, assigned, skipped)
+    } else {
+        assigned ?: skipped
     }
 }

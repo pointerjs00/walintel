@@ -32,16 +32,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pt.walintel.R
 import pt.walintel.core.format.formatEuros
+import pt.walintel.core.statement.Account
 import pt.walintel.data.db.CategoryEntity
 import pt.walintel.data.db.TransactionWithCategory
 import pt.walintel.ui.components.CategoryAvatar
+import pt.walintel.ui.components.MEAL_CARD_SYMBOL
 import pt.walintel.ui.components.Symbol
+import pt.walintel.ui.components.label
 import pt.walintel.ui.theme.WalTheme
 import pt.walintel.ui.theme.tabular
 
 /**
  * One movement: the category avatar (a grey `?` when uncategorized), the name and category, and
  * the amount (in the income colour when it is a credit). A new category cross-fades the avatar.
+ * A meal card movement has a small indicator after its name, read as «Cartão refeição».
  *
  * For accessibility the row is one element, read as "name, category, amount, [day]"; tapping it
  * ([onClick]) opens the movement's detail, and a long press ([onLongClick], «Selecionar») starts
@@ -97,12 +101,17 @@ fun TransactionRow(
             label = "rowAvatar",
         ) { avatar -> if (avatar == null) Check() else Avatar(avatar.category) }
         Column(Modifier.weight(1f)) {
-            Text(
-                name,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    // Shrinks before the indicator does.
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (tx.account == Account.MEAL_CARD) MealCardIndicator()
+            }
             Text(
                 categoryName,
                 style = MaterialTheme.typography.bodySmall,
@@ -117,6 +126,15 @@ fun TransactionRow(
             color = if (credit) WalTheme.colors.income else MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
         )
+    }
+}
+
+/** Marks a meal card movement: a small symbol, read as «Cartão refeição». */
+@Composable
+private fun MealCardIndicator() {
+    val description = stringResource(Account.MEAL_CARD.label)
+    Box(Modifier.semantics { contentDescription = description }) {
+        Symbol(MEAL_CARD_SYMBOL, tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 16.dp)
     }
 }
 

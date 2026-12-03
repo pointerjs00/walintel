@@ -15,11 +15,19 @@ import org.robolectric.annotation.Config
 import pt.walintel.categorizing.RuleLearner
 import pt.walintel.core.importing.ImportError
 import pt.walintel.core.importing.ImportException
+import pt.walintel.core.analysis.counterpartyKey
+import pt.walintel.core.rules.MEAL_ALLOWANCE_KEY
+import pt.walintel.core.statement.Account
+import pt.walintel.core.statement.TransactionKind
 import pt.walintel.core.testing.xlsxOf
+import pt.walintel.core.xls.TestXls
 import pt.walintel.data.RefundRepository
 import pt.walintel.data.RuleRepository
 import pt.walintel.data.TestClock
 import pt.walintel.data.TestDatabase
+import pt.walintel.data.db.PersonEntity
+import pt.walintel.data.db.PersonRuleEntity
+import pt.walintel.data.db.TransactionEntity
 import pt.walintel.data.db.WalIntelDatabase
 import pt.walintel.data.testImporter
 import pt.walintel.data.testSeeder
@@ -30,6 +38,7 @@ import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -65,7 +74,8 @@ class StatementImporterTest {
     @After
     fun tearDown() = db.close()
 
-    private suspend fun all() = db.transactionDao().observe("", null, false, null, null, null, false, listOf(""), false).first()
+    private suspend fun all() = db.transactionDao()
+        .observe("", null, false, null, null, null, false, listOf(""), false, null, null, false).first()
     private suspend fun latestBalance() = db.transactionDao().observeLatest().first()!!.balanceAfterCents
     private suspend fun importCount() = db.importDao().observeAll().first().size
 
@@ -166,7 +176,7 @@ class StatementImporterTest {
     fun everyImportErrorWritesNothing() = runTest {
         val bad = line("29/11/2026", "COMPRA X", "abc", "1,00 €")
         val cases = mapOf(
-            ImportError.NOT_XLSX to "olá".toByteArray(),
+            ImportError.NOT_SPREADSHEET to "olá".toByteArray(),
             ImportError.UNKNOWN_FORMAT to xlsxOf(listOf(listOf("Nome", "Idade"), listOf("A", "1"))),
             ImportError.EMPTY to xlsxOf(listOf(header)),
             ImportError.NOTHING_READABLE to file(bad, bad),
@@ -208,5 +218,187 @@ class StatementImporterTest {
         } finally {
             fresh.close()
         }
+    }
+
+    // --- Meal card (.xls, newest first, no balance column) ---
+
+    private val cardHeader: List<Any?> = listOf("Data Operação", "Data Valor", "Descrição", "Montante")
+
+    private fun card(date: String, desc: String, amount: String): List<Any?> = listOf(date, date, desc, amount)
+
+    private fun cardFile(vararg rows: List<Any?>): ByteArray =
+        TestXls.build(listOf(listOf<Any?>("Cartão refeição"), cardHeader) + rows.toList())
+
+    private val c4 = card("05-11-2026", "PASTELARIA EXEMPLO", "-3,00 EUR")
+    private val c3 = card("03-11-2026", "CAFE EXEMPLO", "-2,00 EUR")
+    private val c2 = card("03-11-2026", "CANTINA EXEMPLO", "-6,00 EUR")
+    private val c1 = card("02-11-2026", "CARREGAMENTO", "100,00 EUR")
+    private val c0 = card("01-11-2026", "CARREGAMENTO", "50,00 EUR")
+
+    /** The card's movements, oldest first. */
+    private suspend fun cardRows() = db.transactionDao().mealCardOrdered()
+
+    private fun List<TransactionEntity>.shape() = map { Triple(it.description, it.orderInDay, it.balanceAfterCents) }
+
+    /** What importing the whole file (newest first) at once stores, on a fresh database. */
+    private suspend fun wholeFileShape(vararg rows: List<Any?>): List<Triple<String, Int, Long>> {
+        val fresh = TestDatabase.create()
+        try {
+            testSeeder(fresh).seedIfEmpty()
+            testImporter(fresh).import(cardFile(*rows), "completo.xls")
+            return fresh.transactionDao().mealCardOrdered().shape()
+        } finally {
+            fresh.close()
+        }
+    }
+
+    @Test
+    fun importsCardFile() = runTest {
+        val result = importer.import(cardFile(c4, c3, c2, c1, c0), "cartao.xls")
+        assertEquals(Account.MEAL_CARD, result.account)
+        assertEquals(5, result.added)
+        assertEquals(0, result.duplicates)
+
+        val rows = cardRows()
+        assertTrue(rows.all { it.account == Account.MEAL_CARD })
+        assertEquals(
+            listOf("CARREGAMENTO", "CARREGAMENTO", "CANTINA EXEMPLO", "CAFE EXEMPLO", "PASTELARIA EXEMPLO"),
+            rows.map { it.description },
+        )
+        assertEquals(listOf(5_000L, 15_000L, 14_400L, 14_200L, 13_900L), rows.map { it.balanceAfterCents })
+        // Same day: the file's order reversed (the file is newest first).
+        assertEquals(listOf(0, 1), rows.filter { it.bookingDate == LocalDate.of(2026, 11, 3) }.map { it.orderInDay })
+
+        val loads = rows.filter { it.kind == TransactionKind.MEAL_CARD_LOAD }
+        assertEquals(2, loads.size)
+        val subsidy = db.categoryDao().observeAll(includeArchived = true).first().single { it.key == MEAL_ALLOWANCE_KEY }
+        assertEquals("Subsídio de refeição", subsidy.name)
+        assertTrue(loads.all { it.categoryId == subsidy.id && !it.categoryManual })
+        assertTrue(result.categorized >= 2)
+
+        assertEquals(Account.MEAL_CARD, db.importDao().observeAll().first().single().account)
+    }
+
+    @Test
+    fun reimportingCardAddsNothing() = runTest {
+        importer.import(cardFile(c4, c3, c2, c1, c0), "cartao.xls")
+        val before = cardRows().shape()
+        val again = importer.import(cardFile(c4, c3, c2, c1, c0), "cartao.xls")
+        assertEquals(0, again.added)
+        assertEquals(5, again.duplicates)
+        assertEquals(before, cardRows().shape())
+    }
+
+    @Test
+    fun overlappingNewerCardFileAddsOnlyNewRows() = runTest {
+        importer.import(cardFile(c2, c1, c0), "antigo.xls")
+        val newer = importer.import(cardFile(c4, c3, c2), "novo.xls")
+        assertEquals(2, newer.added)
+        assertEquals(1, newer.duplicates)
+        assertEquals(wholeFileShape(c4, c3, c2, c1, c0), cardRows().shape())
+    }
+
+    @Test
+    fun olderCardFileFillsGapAndRecomputesBalances() = runTest {
+        importer.import(cardFile(c4), "novo.xls")
+        importer.import(cardFile(c0), "mais-antigo.xls")
+        assertEquals(listOf(5_000L, 4_700L), cardRows().map { it.balanceAfterCents })
+
+        val gap = importer.import(cardFile(c3, c2, c1), "meio.xls")
+        assertEquals(3, gap.added)
+        assertEquals(wholeFileShape(c4, c3, c2, c1, c0), cardRows().shape())
+    }
+
+    @Test
+    fun negativeRunningBalanceIsStoredAnyway() = runTest {
+        // Only purchases: the running sum goes below zero; the warning is the screen's job.
+        importer.import(cardFile(c4, c3), "so-compras.xls")
+        assertEquals(listOf(-200L, -500L), cardRows().map { it.balanceAfterCents })
+    }
+
+    @Test
+    fun twoIdenticalPurchasesSameDayStayTwo() = runTest {
+        val first = importer.import(cardFile(c2, c2, c1), "cartao.xls")
+        assertEquals(3, first.added)
+        val cantinas = cardRows().filter { it.description == "CANTINA EXEMPLO" }
+        assertEquals(2, cantinas.size)
+        assertEquals(listOf(0, 1), cantinas.map { it.orderInDay })
+        assertEquals(listOf(9_400L, 8_800L), cantinas.map { it.balanceAfterCents })
+        assertEquals(0, importer.import(cardFile(c2, c2, c1), "cartao.xls").added)
+        // A newer file with a third identical purchase on that day adds just that one.
+        assertEquals(1, importer.import(cardFile(c2, c2, c2, c1), "mais.xls").added)
+        assertEquals(3, cardRows().count { it.description == "CANTINA EXEMPLO" })
+    }
+
+    @Test
+    fun checkingImportUnchanged() = runTest {
+        // Card movements on the same day as checking ones.
+        val cardA = card("28-11-2026", "CANTINA EXEMPLO", "-6,00 EUR")
+        val cardB = card("28-11-2026", "CARREGAMENTO", "100,00 EUR")
+        importer.import(cardFile(cardA, cardB), "cartao.xls")
+        val cardBefore = cardRows().shape()
+
+        val result = importer.import(file(r1, r2, r3), "extrato.xlsx")
+        assertEquals(Account.CHECKING, result.account)
+        assertEquals(3, result.added)
+        assertEquals(2, result.categorized)
+
+        suspend fun checking() = all().map { it.transaction }.filter { it.account == Account.CHECKING }
+            .sortedWith(compareBy({ it.bookingDate }, { it.orderInDay }))
+        val stored = checking()
+        // The balance chain orders the 28th (Uber Eats, then the transfer), ignoring the card.
+        assertEquals(listOf(-3_000L to 0, 5_000L to 1, -3_200L to 0), stored.map { it.amountCents to it.orderInDay })
+        assertEquals(listOf(115_000L, 120_000L, 116_800L), stored.map { it.balanceAfterCents })
+        assertEquals(cardBefore, cardRows().shape())
+        assertEquals(
+            listOf(Account.CHECKING, Account.MEAL_CARD),
+            db.importDao().observeAll().first().map { it.account },
+        )
+
+        // And a card import never touches the checking balances or order.
+        importer.import(cardFile(card("29-11-2026", "CAFE EXEMPLO", "-2,00 EUR"), cardA, cardB), "cartao2.xls")
+        assertEquals(stored, checking())
+    }
+
+    @Test
+    fun personRuleTagsNewCredit() = runTest {
+        val mae = db.personDao().insert(PersonEntity(name = "Mãe"))
+        db.personRuleDao().upsert(PersonRuleEntity(counterpartyKey("FULANO DE TAL"), mae))
+
+        importer.import(file(r1, r2, r3), "extrato.xlsx")
+
+        val rows = all().map { it.transaction }
+        val credit = rows.single { it.amountCents == 5_000L }
+        assertEquals("FULANO DE TAL", credit.counterparty)
+        assertEquals(mae, credit.personId)
+        assertNull(credit.personShareCents)
+        assertTrue(rows.filter { it.amountCents < 0 }.all { it.personId == null })
+    }
+
+    @Test
+    fun paymentsTaggedByAPersonRuleAreNotLeftToClassify() = runTest {
+        val tia = db.personDao().insert(PersonEntity(name = "Tia"))
+        db.personRuleDao().upsert(PersonRuleEntity(counterpartyKey("FULANO DE TAL"), tia))
+
+        val result = importer.import(file(r1, r2, r3), "extrato.xlsx")
+
+        assertEquals(3, result.added)
+        assertEquals(2, result.categorized)
+        // The transfer is the Tia's payment: already handled, nothing left to classify.
+        assertEquals(0, result.uncategorized)
+    }
+
+    @Test
+    fun personRulesNeverTagASalary() = runTest {
+        val tia = db.personDao().insert(PersonEntity(name = "Tia"))
+        db.personRuleDao().upsert(PersonRuleEntity(counterpartyKey("EMPRESA FICTICIA"), tia))
+        val salary = line("27/11/2026", "ORDENADO - EMPRESA FICTICIA", "1.000,00 €", "1.180,00 €")
+
+        importer.import(file(r1, r2, r3, salary), "extrato.xlsx")
+
+        val stored = all().map { it.transaction }.single { it.amountCents == 100_000L }
+        assertEquals(TransactionKind.SALARY, stored.kind)
+        assertEquals("EMPRESA FICTICIA", stored.counterparty)
+        assertNull(stored.personId)
     }
 }

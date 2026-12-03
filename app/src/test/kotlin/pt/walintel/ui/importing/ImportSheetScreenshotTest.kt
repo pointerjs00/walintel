@@ -43,6 +43,9 @@ class ImportSheetScreenshotTest {
     fun doneLight() = capture(SampleDone, ThemeMode.LIGHT, "import_done_light")
 
     @Test
+    fun doneMealCardDark() = capture(SampleDoneMealCard, ThemeMode.DARK, "import_done_meal_card_dark")
+
+    @Test
     fun doneAllCategorizedDark() = capture(
         ImportUiState.Done(importResult(added = 1, duplicates = 0, categorized = 1)),
         ThemeMode.DARK,

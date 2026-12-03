@@ -21,6 +21,7 @@ import pt.walintel.analysis.AnalysisRepository
 import pt.walintel.analysis.BudgetProgress
 import pt.walintel.analysis.MonthAnalysis
 import pt.walintel.core.analysis.Pace
+import pt.walintel.core.statement.Account
 import pt.walintel.core.summary.CategoryBar
 import pt.walintel.core.summary.MonthSummary
 import pt.walintel.core.summary.categoryBars
@@ -55,7 +56,11 @@ data class MonthPage(
 
 /**
  * Início. [month] is the month on screen, between [firstMonth] and [lastMonth] (the first and last
- * with data); [summary] is its summary. The balance is the account's, after the latest movement.
+ * with data); [summary] is its summary. The balance is the checking account's, after its latest
+ * movement; the card's balance ([cardBalanceCents]) is after the card's latest movement, and null
+ * without card movements or while the card's balance is not valid
+ * ([TransactionRepository.observeCardBalanceValid]: read on its own, so it never waits for, nor
+ * hides with, the month on screen).
  * [pages] holds [month] and the months next to it, the only ones the pager can show without
  * loading; a month in [failedMonths] could not be analysed (the analysis tries again by itself).
  * Nothing shows until [loaded], so "no data" never flashes.
@@ -75,6 +80,8 @@ data class HomeUiState(
     val loaded: Boolean = false,
     /** Today, for the balance's date (the year shows when it is another year). */
     val today: LocalDate = LocalDate.MIN,
+    val cardBalanceCents: Long? = null,
+    val cardBalanceDate: LocalDate? = null,
 )
 
 private val Initial = HomeUiState(
@@ -100,6 +107,8 @@ private data class Loaded(
 
 private data class Others(
     val latest: TransactionEntity?,
+    /** Null while the card's balance is not valid. */
+    val latestCard: TransactionEntity?,
     val uncategorized: Int,
     val categories: Map<Long, CategoryEntity>,
     val today: LocalDate,
@@ -156,7 +165,11 @@ class HomeViewModel @Inject constructor(
     }
 
     private val others: Flow<Others> = combine(
-        transactions.observeLatest(),
+        transactions.observeLatest(Account.CHECKING),
+        // The card's latest movement, only while the card's balance is valid.
+        combine(transactions.observeLatest(Account.MEAL_CARD), transactions.observeCardBalanceValid()) { latest, valid ->
+            latest?.takeIf { valid }
+        },
         transactions.observeUncategorizedCount(),
         // Archived categories too: their movements still show under their name.
         categories.observeAll(includeArchived = true).map { all -> all.associateBy { it.id } },
@@ -165,6 +178,7 @@ class HomeViewModel @Inject constructor(
     )
 
     val state: StateFlow<HomeUiState> = combine(loaded, others) { l, o ->
+        val card = o.latestCard
         HomeUiState(
             hasData = l.range != null,
             month = l.range?.month,
@@ -179,6 +193,8 @@ class HomeViewModel @Inject constructor(
             failedMonths = l.failed,
             loaded = true,
             today = o.today,
+            cardBalanceCents = card?.balanceAfterCents,
+            cardBalanceDate = card?.bookingDate,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Initial)
 

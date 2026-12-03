@@ -52,12 +52,15 @@
         <item quantity="one">%d por ligar</item>
         <item quantity="other">%d por ligar</item>
     </plurals>
+    <string name="analysis_settle">Acertos</string>
     <string name="analysis_weekday">Por dia da semana</string>
     <string name="analysis_weekday_average">Média dos últimos 3 meses</string>
     <string name="analysis_weekday_average_since">Média desde %s</string>
     <string name="analysis_recap_link">Ver o resumo de %s</string>
     <string name="analysis_weekday_calendar">Cada dia de %s</string>
     <string name="analysis_balance">Saldo ao longo do tempo</string>
+    <!-- Instead of the card's balance line, while the stored card movements do not start at the card's start. -->
+    <string name="analysis_balance_card_incomplete">O saldo do cartão precisa do extrato completo, desde a criação do cartão</string>
     <string name="analysis_betting">Apostas</string>
     <string name="analysis_betting_month">Este mês</string>
     <string name="analysis_betting_all_time">Desde sempre</string>
@@ -108,10 +111,17 @@
     <string name="recap_permission_enable">Ativar</string>
     <string name="recap_permission_dismiss">Dispensar o cartão</string>
 
+    <!-- The two accounts: in Início, Análise, the movements' filter and detail, and the import summary. -->
+    <string name="account_checking">Conta à ordem</string>
+    <string name="account_meal_card">Cartão refeição</string>
+
     <!-- Início -->
     <string name="home_previous_month">Mês anterior</string>
     <string name="home_next_month">Mês seguinte</string>
     <string name="home_balance">Saldo da conta · a %s</string>
+    <!-- With the meal card too: each balance says its account. -->
+    <string name="home_balance_checking">Conta à ordem · a %s</string>
+    <string name="home_balance_meal_card">Cartão refeição · a %s</string>
     <string name="home_in">Entrou</string>
     <string name="home_out">Saiu</string>
     <string name="home_left">Sobrou</string>
@@ -281,8 +291,8 @@
     <string name="import_classify_now">Classificar agora</string>
     <string name="import_done">Feito</string>
     <string name="import_pick_another">Escolher outro ficheiro</string>
-    <string name="import_error_not_xlsx">Não consegui ler este ficheiro. Tem de ser o Excel (.xlsx) que exportas do banco.</string>
-    <string name="import_error_unknown_format">Este ficheiro não parece um extrato do banco: não encontrei as colunas de data, descrição, valor e saldo.</string>
+    <string name="import_error_not_spreadsheet">Não consegui ler este ficheiro. Tem de ser a folha de cálculo que exportas da conta (.xlsx) ou do cartão refeição (.xls).</string>
+    <string name="import_error_unknown_format">Este ficheiro não parece um extrato da conta nem do cartão refeição: não encontrei as colunas de data, descrição e valor.</string>
     <string name="import_error_empty">O ficheiro não tem movimentos.</string>
     <string name="import_error_nothing_readable">Não consegui ler nenhum movimento deste ficheiro.</string>
     <string name="import_error_unexpected">Algo correu mal ao importar. Nada foi gravado. Tenta outra vez.</string>
@@ -305,6 +315,11 @@
     <string name="transactions_all_categories">Todas as categorias</string>
     <string name="transactions_pick_month">Mostrar o mês</string>
     <string name="transactions_all_months">Todos os meses</string>
+    <string name="transactions_filter_account">Conta</string>
+    <string name="transactions_pick_account">Mostrar a conta</string>
+    <string name="transactions_all_accounts">Todas</string>
+    <!-- The chip of one person's movements, from Análise's «Acertos» -->
+    <string name="transactions_filter_person">De: %s</string>
     <string name="transactions_uncategorized">Por classificar</string>
     <!-- One movement for screen readers: name, category, amount, day. -->
     <string name="transactions_row_description">%1$s, %2$s, %3$s, %4$s</string>
@@ -346,6 +361,9 @@
     <string name="detail_description">Descrição original</string>
     <string name="detail_kind">Tipo</string>
     <string name="detail_balance">Saldo após</string>
+    <!-- The meal card's statement has no balance: the app adds it up. -->
+    <string name="detail_balance_calculated">Saldo depois (calculado)</string>
+    <string name="detail_account">Conta</string>
     <string name="detail_value_date">Data-valor</string>
     <string name="detail_orderer">Ordenante</string>
     <string name="detail_orderer_account">Conta do ordenante</string>
@@ -385,6 +403,68 @@
     <plurals name="detail_updated">
         <item quantity="one">%d movimento atualizado</item>
         <item quantity="other">%d movimentos atualizados</item>
+    </plurals>
+
+    <!--
+    People (acertos). A name gets «a» or «o» only when it is a family word the app knows (Mãe, Pai,
+    Avó, Tio…), hence the _f (feminine), _m (masculine) and _n (any other name, no article) forms.
+    -->
+    <string name="person_of_someone">É de outra pessoa</string>
+    <string name="person_payment_from">Pagamento de…</string>
+    <string name="person_of">De: %s</string>
+    <!-- Name, then the person's part of the purchase -->
+    <string name="person_share_f">De: %1$s · parte dela %2$s</string>
+    <string name="person_share_m">De: %1$s · parte dele %2$s</string>
+    <string name="person_share_n">De: %1$s · parte: %2$s</string>
+    <string name="person_share_label_f">Parte dela</string>
+    <string name="person_share_label_m">Parte dele</string>
+    <string name="person_share_label_n">Parte</string>
+    <string name="person_change_share">Mudar parte</string>
+    <!-- The purchase's amount -->
+    <string name="person_share_hint">De 0 a %s. Vazio é a compra toda.</string>
+    <string name="person_share_error">Escreve um valor de 0 a %s.</string>
+    <string name="person_clear">Já não é de ninguém</string>
+    <string name="person_picker_title">De quem é?</string>
+    <string name="person_new">Nova pessoa</string>
+    <string name="person_name">Nome</string>
+    <string name="person_create">Criar</string>
+    <string name="person_rule_title">Sempre que vier de %s?</string>
+    <!-- Who the money comes from, then the person -->
+    <string name="person_rule_text_f">As próximas entradas de %1$s passam a ser pagamentos da %2$s.</string>
+    <string name="person_rule_text_m">As próximas entradas de %1$s passam a ser pagamentos do %2$s.</string>
+    <string name="person_rule_text_n">As próximas entradas de %1$s passam a ser pagamentos de %2$s.</string>
+    <string name="person_rule_only_this">Só esta</string>
+    <!-- Where the user stands with a person: name, then amount -->
+    <string name="settle_owes_f">A %1$s deve-te %2$s</string>
+    <string name="settle_owes_m">O %1$s deve-te %2$s</string>
+    <string name="settle_owes_n">%1$s deve-te %2$s</string>
+    <string name="settle_even_f">Contas certas com a %1$s</string>
+    <string name="settle_even_m">Contas certas com o %1$s</string>
+    <string name="settle_even_n">Contas certas com %1$s</string>
+    <string name="settle_overpaid_f">Deves %2$s à %1$s</string>
+    <string name="settle_overpaid_m">Deves %2$s ao %1$s</string>
+    <string name="settle_overpaid_n">Deves %2$s a %1$s</string>
+    <string name="person_total_purchases">Total das compras</string>
+    <string name="person_total_paid">Total pago</string>
+    <string name="person_more">Mais opções</string>
+    <string name="person_delete">Apagar pessoa</string>
+    <string name="selection_assign">É de…</string>
+    <plurals name="selection_assigned">
+        <item quantity="one">%d compra marcada</item>
+        <item quantity="other">%d compras marcadas</item>
+    </plurals>
+    <plurals name="selection_skipped_credits">
+        <item quantity="one">%d entrada</item>
+        <item quantity="other">%d entradas</item>
+    </plurals>
+    <plurals name="selection_skipped_refunded">
+        <item quantity="one">%d compra com reembolso</item>
+        <item quantity="other">%d compras com reembolso</item>
+    </plurals>
+    <string name="selection_skipped_both">%1$s e %2$s</string>
+    <plurals name="selection_skipped">
+        <item quantity="one">%s ficou de fora.</item>
+        <item quantity="other">%s ficaram de fora.</item>
     </plurals>
 
     <!-- Counts shared by several screens -->
@@ -470,6 +550,7 @@
     <string name="kind_refund">Devoluções</string>
     <string name="kind_fee">Comissões do banco</string>
     <string name="kind_other">Outros movimentos</string>
+    <string name="kind_meal_card_load">Carregamentos do cartão</string>
     <string name="rules_origin_default">de origem</string>
     <string name="rules_origin_learned">aprendida</string>
     <string name="rules_origin_manual">tua</string>

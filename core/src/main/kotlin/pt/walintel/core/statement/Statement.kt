@@ -21,16 +21,28 @@ data class StatementRow(
     val descriptor2: String?,
     val reference: String?,
     val sheetRow: Int,
+    val account: Account = Account.CHECKING,
+    /** Meal card only: index among identical rows, counted from the oldest (bottom of the file). */
+    val occurrence: Int = 0,
 )
 
-fun StatementRow.key(): String =
-    "$bookingDate|$valueDate|${descriptionKey(description)}|$amountCents|$balanceAfterCents"
+enum class Account { CHECKING, MEAL_CARD }
+
+/** The CHECKING key must never change: stored transactions are matched against it. */
+fun StatementRow.key(): String = when (account) {
+    Account.CHECKING -> "$bookingDate|$valueDate|${descriptionKey(description)}|$amountCents|$balanceAfterCents"
+    Account.MEAL_CARD -> "MC|$bookingDate|$valueDate|${descriptionKey(description)}|$amountCents|$occurrence"
+}
 
 enum class InvalidReason { DATE, AMOUNT, BALANCE }
 
 data class InvalidRow(val sheetRow: Int, val reason: InvalidReason, val raw: String)
 
-data class ParsedStatement(val rows: List<StatementRow>, val invalid: List<InvalidRow>)
+data class ParsedStatement(
+    val rows: List<StatementRow>,
+    val invalid: List<InvalidRow>,
+    val account: Account = Account.CHECKING,
+)
 
 class UnknownFormatException : Exception("Unrecognised bank statement format")
 
@@ -38,7 +50,7 @@ private val DMY = DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(Re
 private val EXCEL_EPOCH = LocalDate.of(1899, 12, 30)
 private val SERIAL = Regex("\\d+(\\.\\d+)?")
 
-private fun clean(s: String?): String = s?.replace('\u00A0', ' ')?.trim().orEmpty()
+internal fun clean(s: String?): String = s?.replace('\u00A0', ' ')?.trim().orEmpty()
 
 private const val MAX_NUMBER_LENGTH = 32
 private const val MIN_SERIAL = 36526L // 2000-01-01

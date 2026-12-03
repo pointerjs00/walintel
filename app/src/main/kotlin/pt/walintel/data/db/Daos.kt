@@ -33,11 +33,26 @@ interface TransactionDao {
     @Query("UPDATE transactions SET orderInDay = :orderInDay WHERE id = :id")
     suspend fun setOrderInDay(id: Long, orderInDay: Int)
 
+    /** Every meal card movement, oldest first: by day, order in the day, then id. */
+    @Query("SELECT * FROM transactions WHERE account = 'MEAL_CARD' ORDER BY bookingDate, orderInDay, id")
+    suspend fun mealCardOrdered(): List<TransactionEntity>
+
+    /** The amounts of [mealCardOrdered], in the same order; emits again on any change. */
+    @Query("SELECT amountCents FROM transactions WHERE account = 'MEAL_CARD' ORDER BY bookingDate, orderInDay, id")
+    fun observeMealCardAmounts(): Flow<List<Long>>
+
+    @Query("UPDATE transactions SET balanceAfterCents = :cents WHERE id = :id")
+    suspend fun setBalance(id: Long, cents: Long)
+
     /**
      * [pattern] is already normalized and LIKE-escaped with '\'; empty means no text filter.
      * [fromDay]/[toDay] are inclusive epoch days. [sign] is 1 (in), -1 (out) or null (both).
      * [excludedKinds] are [TransactionKind][pt.walintel.core.statement.TransactionKind] names left
      * out (only when [anyExcluded]); [unlinkedOnly] leaves out the credits linked to an expense.
+     * [account] is an [Account][pt.walintel.core.statement.Account] name or null (both);
+     * [personId] keeps one person's movements; [noPerson] keeps those of nobody.
+     * [uncategorizedOnly] keeps those left to classify: no category and nobody's (a movement of
+     * someone is already handled).
      */
     @Transaction
     @Query(
@@ -45,12 +60,15 @@ interface TransactionDao {
         SELECT * FROM transactions
         WHERE (:pattern = '' OR searchText LIKE '%' || :pattern || '%' ESCAPE '\')
           AND (:categoryId IS NULL OR categoryId = :categoryId)
-          AND (:uncategorizedOnly = 0 OR categoryId IS NULL)
+          AND (:uncategorizedOnly = 0 OR (categoryId IS NULL AND personId IS NULL))
           AND (:fromDay IS NULL OR bookingDate >= :fromDay)
           AND (:toDay IS NULL OR bookingDate <= :toDay)
           AND (:sign IS NULL OR amountCents * :sign > 0)
           AND (:anyExcluded = 0 OR kind NOT IN (:excludedKinds))
           AND (:unlinkedOnly = 0 OR id NOT IN (SELECT creditId FROM refund_links))
+          AND (:account IS NULL OR account = :account)
+          AND (:personId IS NULL OR personId = :personId)
+          AND (:noPerson = 0 OR personId IS NULL)
         ORDER BY bookingDate DESC, orderInDay DESC, id DESC
         """,
     )
@@ -64,6 +82,9 @@ interface TransactionDao {
         anyExcluded: Boolean,
         excludedKinds: List<String>,
         unlinkedOnly: Boolean,
+        account: String?,
+        personId: Long?,
+        noPerson: Boolean,
     ): Flow<List<TransactionWithCategory>>
 
     /** Movement [id] with its category; null once it no longer exists. */
@@ -78,7 +99,30 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions ORDER BY bookingDate DESC, orderInDay DESC, id DESC LIMIT 1")
     fun observeLatest(): Flow<TransactionEntity?>
 
-    @Query("SELECT COUNT(*) FROM transactions WHERE categoryId IS NULL")
+    /** The latest movement of [account] (an [Account][pt.walintel.core.statement.Account] name). */
+    @Query(
+        """
+        SELECT * FROM transactions WHERE account = :account
+        ORDER BY bookingDate DESC, orderInDay DESC, id DESC LIMIT 1
+        """,
+    )
+    fun observeLatestIn(account: String): Flow<TransactionEntity?>
+
+    /**
+     * Makes the movements in [ids] [personId]'s (none, if null), for the whole amount; keep [ids]
+     * under SQLite's bound-variable limit.
+     */
+    @Query("UPDATE transactions SET personId = :personId, personShareCents = NULL WHERE id IN (:ids)")
+    suspend fun setPerson(ids: List<Long>, personId: Long?)
+
+    @Query("UPDATE transactions SET personShareCents = :cents WHERE id = :id")
+    suspend fun setPersonShare(id: Long, cents: Long?)
+
+    @Query("SELECT COUNT(*) FROM transactions WHERE personId = :personId")
+    suspend fun countForPerson(personId: Long): Int
+
+    /** Movements left to classify: no category and nobody's (see [observe]'s uncategorizedOnly). */
+    @Query("SELECT COUNT(*) FROM transactions WHERE categoryId IS NULL AND personId IS NULL")
     fun observeUncategorizedCount(): Flow<Int>
 
     /** Distinct "yyyy-MM" of bookingDate (stored as epoch day), ascending. */
@@ -166,6 +210,26 @@ interface CategoryDao {
     @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM categories")
     suspend fun maxSortOrder(): Int
 
+    /** The category whose [CategoryEntity.key] is [key], if any. */
+    @Query("SELECT * FROM categories WHERE `key` = :key")
+    suspend fun byKey(key: String): CategoryEntity?
+
+    /**
+     * The oldest category of [type] (a [CategoryType][pt.walintel.core.rules.CategoryType] name),
+     * not archived and without a key, named [name] (ignoring ASCII case), if any.
+     */
+    @Query(
+        """
+        SELECT * FROM categories
+        WHERE `key` IS NULL AND type = :type AND archived = 0 AND name = :name COLLATE NOCASE
+        ORDER BY id LIMIT 1
+        """,
+    )
+    suspend fun unkeyedActiveNamed(name: String, type: String): CategoryEntity?
+
+    @Query("UPDATE categories SET `key` = :key WHERE id = :id")
+    suspend fun setKey(id: Long, key: String)
+
     @Query("UPDATE categories SET sortOrder = :sortOrder WHERE id = :id")
     suspend fun setSortOrder(id: Long, sortOrder: Int)
 
@@ -237,6 +301,10 @@ interface RefundLinkDao {
     @Query("SELECT * FROM refund_links WHERE creditId = :creditId")
     suspend fun get(creditId: Long): RefundLinkEntity?
 
+    /** The links to the expenses in [expenseIds]; keep them under SQLite's bound-variable limit. */
+    @Query("SELECT * FROM refund_links WHERE expenseId IN (:expenseIds)")
+    suspend fun forExpenses(expenseIds: List<Long>): List<RefundLinkEntity>
+
     /** The links of the credits in [creditIds]; keep them under SQLite's bound-variable limit. */
     @Query("SELECT * FROM refund_links WHERE creditId IN (:creditIds)")
     suspend fun getMany(creditIds: List<Long>): List<RefundLinkEntity>
@@ -255,6 +323,34 @@ interface RecurringStateDao {
 
     @Upsert
     suspend fun upsert(state: RecurringStateEntity)
+}
+
+@Dao
+interface PersonDao {
+    @Insert
+    suspend fun insert(person: PersonEntity): Long
+
+    @Query("SELECT * FROM people ORDER BY name, id")
+    suspend fun getAll(): List<PersonEntity>
+
+    @Query("SELECT * FROM people ORDER BY name, id")
+    fun observeAll(): Flow<List<PersonEntity>>
+
+    /** The person named [name], ignoring ASCII case. */
+    @Query("SELECT * FROM people WHERE name = :name LIMIT 1")
+    suspend fun named(name: String): PersonEntity?
+
+    @Query("DELETE FROM people WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface PersonRuleDao {
+    @Upsert
+    suspend fun upsert(rule: PersonRuleEntity)
+
+    @Query("SELECT * FROM person_rules")
+    suspend fun getAll(): List<PersonRuleEntity>
 }
 
 @Dao

@@ -23,7 +23,7 @@ private const val DEFAULT_NAME = "extrato.xlsx"
  * A file received from outside the app. Equality is content-based, since [bytes] is an array.
  *
  * An empty [bytes] means the file could not be read or exceeded [MAX_INCOMING_BYTES]. It is still
- * offered so that the import flow maps it to NOT_XLSX and the user sees a clear message instead of
+ * offered so that the import flow maps it to NOT_SPREADSHEET and the user sees a clear message instead of
  * silence.
  */
 data class IncomingFile(val name: String, val bytes: ByteArray) {

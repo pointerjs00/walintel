@@ -2,6 +2,7 @@ package pt.walintel.ui.transactions
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.Alignment
@@ -33,13 +34,12 @@ import org.robolectric.annotation.Config
 import pt.walintel.categorizing.RuleLearner
 import pt.walintel.core.rules.RuleField
 import pt.walintel.core.rules.RuleOrigin
+import pt.walintel.core.statement.Account
 import pt.walintel.core.statement.TransactionKind
-import pt.walintel.data.CategoryRepository
-import pt.walintel.data.RefundRepository
+import pt.walintel.data.db.TransactionWithCategory
 import pt.walintel.data.RuleRepository
 import pt.walintel.data.TestClock
 import pt.walintel.data.TestDatabase
-import pt.walintel.data.TransactionRepository
 import pt.walintel.data.closeAfterViewModels
 import pt.walintel.data.db.WalIntelDatabase
 import pt.walintel.data.own
@@ -101,8 +101,7 @@ class DetailTest {
     }
 
     private fun show(txId: Long, name: String): DetailViewModel {
-        val learner = RuleLearner(db, RuleRepository(db, TestClock))
-        val viewModel = store.own(DetailViewModel(TransactionRepository(db), CategoryRepository(db), learner, RefundRepository(db, learner), appScope, FixedClock))
+        val viewModel = store.own(detailViewModel(db, appScope))
         val snackbar = SnackbarHostState()
         compose.setContent {
             WalIntelTheme {
@@ -294,5 +293,34 @@ class DetailTest {
 
         settle { tx(skal[0]).note == "Prenda" }
         assertTrue(compose.onAllNodes(hasText("Padaria Aurora")).fetchSemanticsNodes().isEmpty())
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    private fun showStatic(item: TransactionWithCategory) {
+        compose.setContent {
+            WalIntelTheme {
+                TransactionDetailSheet(item = item, today = Today, onNoteChange = {}, onCategory = {}, onReset = {}, onDismiss = {})
+            }
+        }
+    }
+
+    @Test
+    fun detailShowsTheCardAccountAndItsCalculatedBalance() {
+        val card = tx(20, Today, "CANTINA EXEMPLO", -900).copy(account = Account.MEAL_CARD, balanceAfterCents = 7_500)
+        showStatic(TransactionWithCategory(card, null))
+
+        compose.onNodeWithText("Conta").assertExists()
+        compose.onNodeWithText("Cartão refeição").assertExists()
+        compose.onNodeWithText("Saldo depois (calculado)").assertExists()
+        compose.onNodeWithText("Saldo após").assertDoesNotExist()
+    }
+
+    @Test
+    fun detailShowsTheCheckingAccount() {
+        showStatic(TransactionWithCategory(tx(21, Today, "LOJA EXEMPLO", -1_000), null))
+
+        compose.onNodeWithText("Conta").assertExists()
+        compose.onNodeWithText("Conta à ordem").assertExists()
+        compose.onNodeWithText("Saldo após").assertExists()
     }
 }

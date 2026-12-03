@@ -13,6 +13,7 @@ import org.robolectric.annotation.GraphicsMode
 import pt.walintel.ui.captureScreen
 import pt.walintel.ui.navigation.WalIntelRoot
 import pt.walintel.ui.theme.ThemeMode
+import java.time.LocalDate
 import java.time.YearMonth
 
 /** Início inside the app shell (floating bar included), as on a phone. */
@@ -46,6 +47,16 @@ class HomeScreenshotTest {
 
     @Test
     fun fullEndLight() = capture(fullHomeState(), ThemeMode.LIGHT, "home_full_end_light") { scrollToEnd() }
+
+    /** With the meal card: both balances, each with its account and day. */
+    @Test
+    fun twoBalancesDark() = capture(withCard(sampleHomeState()), ThemeMode.DARK, "home_two_balances_dark")
+
+    @Test
+    fun twoBalancesLight() = capture(withCard(sampleHomeState()), ThemeMode.LIGHT, "home_two_balances_light")
+
+    private fun withCard(state: HomeUiState) =
+        state.copy(cardBalanceCents = 12_340, cardBalanceDate = LocalDate.of(2026, 11, 28))
 
     @Test
     fun emptyDark() = capture(emptyHomeState(), ThemeMode.DARK, "home_empty_dark")

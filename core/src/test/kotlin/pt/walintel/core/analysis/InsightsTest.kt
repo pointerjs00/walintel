@@ -53,6 +53,15 @@ class InsightsTest {
         assertEquals(2, topMerchants(ms, nov, n = 2).size)
     }
 
+    @Test
+    fun `topMerchants and smallSpends count only the own share`() {
+        // 50 € at the shop, 30 € of it someone else's; and 4 € more of the user's own.
+        val shared = exp(d(2026, 11, 2), ownAmountCents(-50_00, 7, 30_00), "PINGO DOCE").copy(fullAmountCents = -50_00)
+        val ms = listOf(shared, exp(d(2026, 11, 3), -4_00, "PINGO DOCE"))
+        assertEquals(listOf(MerchantTotal("M:PINGO DOCE", 24_00, 2, 12_00)), topMerchants(ms, nov))
+        assertEquals(24_00, smallSpends(ms, nov, 25_00).totalCents)
+    }
+
     // smallSpends
 
     @Test

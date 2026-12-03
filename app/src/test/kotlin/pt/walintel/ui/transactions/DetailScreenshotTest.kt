@@ -24,9 +24,12 @@ import org.robolectric.annotation.GraphicsMode
 import pt.walintel.core.rules.CategoryType
 import pt.walintel.core.rules.RuleField
 import pt.walintel.core.rules.RuleSuggestion
+import pt.walintel.core.statement.Account
 import pt.walintel.core.statement.TransactionKind
+import pt.walintel.data.db.PersonEntity
 import pt.walintel.data.db.TransactionWithCategory
 import pt.walintel.ui.captureScreen
+import pt.walintel.ui.components.personRuleText
 import pt.walintel.ui.categories.CategoryDraft
 import pt.walintel.ui.categories.CategoryEditor
 import pt.walintel.ui.theme.ThemeMode
@@ -65,6 +68,19 @@ class DetailScreenshotTest {
 
     @Test
     fun detailLight() = capture(ThemeMode.LIGHT, "transaction_detail_light") { Detail(transfer) }
+
+    /** A meal card purchase: «Conta» and the balance the app adds up. */
+    @Test
+    fun detailCardDark() = capture(ThemeMode.DARK, "transaction_detail_card_dark") { Detail(cardPurchase) }
+
+    @Test
+    fun detailCardLight() = capture(ThemeMode.LIGHT, "transaction_detail_card_light") { Detail(cardPurchase) }
+
+    private val cardPurchase = TransactionWithCategory(
+        tx(9, Today, "CANTINA EXEMPLO", -900, Restaurants.id)
+            .copy(account = Account.MEAL_CARD, balanceAfterCents = 7_500),
+        Restaurants,
+    )
 
     @Test
     fun detailUncategorizedDark() = capture(ThemeMode.DARK, "transaction_detail_uncategorized_dark") { Detail(purchase) }
@@ -184,6 +200,68 @@ class DetailScreenshotTest {
         )
     }
 
+    // Invented people.
+    private val mae = PersonEntity(id = 1, name = "Mãe")
+    private val people = listOf(mae, PersonEntity(id = 2, name = "Pai"), PersonEntity(id = 3, name = "INÊS EXEMPLO"))
+
+    private val shared = TransactionWithCategory(
+        tx(14, Today.minusDays(1), "MERCADO FICTICIO", -5_000, Groceries.id).copy(personId = mae.id, personShareCents = 3_000),
+        Groceries,
+    )
+
+    /** A purchase 30,00 € of it the Mãe's: whose, her part, «Mudar parte» and «Já não é de ninguém». */
+    @Test
+    fun personShareDark() = capture(ThemeMode.DARK, "person_detail_share_dark") {
+        Detail(shared, person = PersonInfo.Purchase(mae, shareCents = 3_000, amountCents = 5_000))
+    }
+
+    @Test
+    fun personShareLight() = capture(ThemeMode.LIGHT, "person_detail_share_light") {
+        Detail(shared, person = PersonInfo.Purchase(mae, shareCents = 3_000, amountCents = 5_000))
+    }
+
+    /** An uncategorized credit: «De onde vem isto?» and «Pagamento de…». */
+    @Test
+    fun personOfferPaymentDark() = capture(ThemeMode.DARK, "person_detail_payment_offer_dark") {
+        Detail(received, RefundInfo.Ask, person = PersonInfo.OfferPayment)
+    }
+
+    /** A payment from the Mãe: no refund question. */
+    @Test
+    fun personPaymentDark() = capture(ThemeMode.DARK, "person_detail_payment_dark") {
+        Detail(received.copy(transaction = received.transaction.copy(personId = mae.id)), person = PersonInfo.Payment(mae))
+    }
+
+    @Test
+    fun personOfferPurchaseLight() = capture(ThemeMode.LIGHT, "person_detail_offer_light") {
+        Detail(purchase, person = PersonInfo.OfferPurchase)
+    }
+
+    @Test
+    fun personPickerDark() = capture(ThemeMode.DARK, "person_picker_dark") {
+        PersonPickerSheet(people = people, selectedId = mae.id, onPick = {}, onNew = {}, onDismiss = {})
+    }
+
+    @Test
+    fun personPickerLight() = capture(ThemeMode.LIGHT, "person_picker_light") {
+        PersonPickerSheet(people = people, selectedId = null, onPick = {}, onNew = {}, onDismiss = {})
+    }
+
+    @Test
+    fun personNameDark() = capture(ThemeMode.DARK, "person_new_dark") { PersonNameDialog(onCreate = {}, onDismiss = {}) }
+
+    @Test
+    fun personRuleQuestionDark() = capture(ThemeMode.DARK, "person_rule_question_dark") {
+        RuleQuestionDialog(
+            title = "Sempre que vier de Fulano de Tal?",
+            text = personRuleText("Fulano de Tal", "Mãe"),
+            onlyLabel = "Só esta",
+            onAlways = {},
+            onOnly = {},
+            onDismiss = {},
+        )
+    }
+
     @Test
     fun refundSheetDark() = capture(ThemeMode.DARK, "refund_sheet_dark") { Candidates() }
 
@@ -205,7 +283,7 @@ class DetailScreenshotTest {
     )
 
     @Composable
-    private fun Detail(item: TransactionWithCategory, refund: RefundInfo? = null) = TransactionDetailSheet(
+    private fun Detail(item: TransactionWithCategory, refund: RefundInfo? = null, person: PersonInfo? = null) = TransactionDetailSheet(
         item = item,
         today = Today,
         onNoteChange = {},
@@ -213,6 +291,7 @@ class DetailScreenshotTest {
         onReset = {},
         onDismiss = {},
         refund = refund,
+        person = person,
     )
 
     @Composable

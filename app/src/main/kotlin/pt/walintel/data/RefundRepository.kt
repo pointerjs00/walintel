@@ -37,15 +37,18 @@ class RefundRepository @Inject constructor(
      * hand: linking is the user's own choice, so that category is replaced. It is not kept:
      * [unlink] hands the credit to the rules, which decide its category again.
      *
-     * @throws IllegalArgumentException unless [creditId] is a credit (amount > 0) and [expenseId] a
-     * debit (amount < 0) that both exist.
+     * @throws IllegalArgumentException unless [creditId] is a credit (amount > 0) of nobody (not a
+     * person's payment) and [expenseId] a debit (amount < 0) of nobody that both exist: a purchase
+     * that is (even partly) someone's is settled with them, so a refund of it would count twice.
      */
     suspend fun link(creditId: Long, expenseId: Long) {
         db.withTransaction {
             val credit = transactions.get(creditId)
             val expense = transactions.get(expenseId)
             require(credit != null && credit.amountCents > 0) { "Movement $creditId is not a credit" }
+            require(credit.personId == null) { "Movement $creditId is a payment from someone" }
             require(expense != null && expense.amountCents < 0) { "Movement $expenseId is not a debit" }
+            require(expense.personId == null) { "Movement $expenseId is someone's purchase" }
             dao.upsert(RefundLinkEntity(creditId, expenseId))
             transactions.syncLinkedCredits()
         }

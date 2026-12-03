@@ -110,4 +110,21 @@ class SettingsRepositoryTest {
         }
         runTest { assertTrue(repository().isSeeded()) }
     }
+
+    @Test
+    fun addedDefaultsStartOffAndSurviveANewDataStore() {
+        runTest {
+            val settings = repository()
+            assertFalse(settings.isAdded("meal_allowance"))
+            settings.markAdded("meal_allowance")
+            settings.markAdded("other")
+            assertTrue(settings.isAdded("meal_allowance"))
+        }
+        runTest {
+            val settings = repository()
+            assertTrue(settings.isAdded("meal_allowance"))
+            assertTrue(settings.isAdded("other"))
+            assertFalse(settings.isAdded("unknown"))
+        }
+    }
 }

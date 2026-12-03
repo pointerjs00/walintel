@@ -5,12 +5,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import pt.walintel.analysis.AnalysisInputs
 import pt.walintel.analysis.computeAnalysis
+import pt.walintel.core.analysis.PersonBalance
 import pt.walintel.core.analysis.RecurringState
+import pt.walintel.core.statement.Account
 import pt.walintel.core.statement.TransactionKind
 import pt.walintel.core.tips.TipThresholds
 import pt.walintel.data.db.TransactionEntity
 import pt.walintel.data.testTransaction
 import pt.walintel.ui.settings.DefaultCategoryEntities
+import java.time.LocalDate
 import java.time.YearMonth
 
 // Synthetic data only: invented merchants and people.
@@ -115,6 +118,54 @@ internal fun sampleAnalysisState() = AnalysisUiState(
     lastMonth = AnalysisNovember,
     analysis = sampleAnalysis(),
 )
+
+/**
+ * The meal card's end-of-day balances, June to the 24th of November: 150,00 € loaded on the 1st
+ * of each month and 9,00 € spent at «CANTINA EXEMPLO» every other day, so it grows a little each
+ * month.
+ */
+internal fun cardBalances(): List<Pair<LocalDate, Long>> {
+    val out = ArrayList<Pair<LocalDate, Long>>()
+    var balance = 0L
+    for (back in 5 downTo 0) {
+        val month = AnalysisNovember.minusMonths(back.toLong())
+        balance += 15_000
+        out += month.atDay(1) to balance
+        val last = if (month == AnalysisNovember) 24 else month.lengthOfMonth()
+        for (d in 2..last step 2) {
+            balance -= 900
+            out += month.atDay(d) to balance
+        }
+    }
+    return out
+}
+
+/** [sampleAnalysisState] with the meal card's balances too; [valid] is [MonthAnalysis.cardBalanceValid]. */
+internal fun twoAccountsAnalysisState(valid: Boolean = true): AnalysisUiState {
+    val state = sampleAnalysisState()
+    val analysis = state.analysis!!
+    return state.copy(
+        analysis = analysis.copy(balances = analysis.balances + (Account.MEAL_CARD to cardBalances()), cardBalanceValid = valid),
+    )
+}
+
+/**
+ * [sampleAnalysisState] with three invented people: the Mãe owes 23,40 €, the Avó is even and the
+ * Pai paid 5,00 € too much.
+ */
+internal fun peopleAnalysisState(): AnalysisUiState {
+    val state = sampleAnalysisState()
+    return state.copy(
+        analysis = state.analysis!!.copy(
+            people = listOf(
+                PersonBalance(1, owedCents = 5_340, paidCents = 3_000),
+                PersonBalance(2, owedCents = 1_000, paidCents = 1_000),
+                PersonBalance(3, owedCents = 0, paidCents = 500),
+            ),
+            personNames = mapOf(1L to "Mãe", 2L to "Avó", 3L to "Pai"),
+        ),
+    )
+}
 
 internal fun emptyAnalysisState() = AnalysisUiState(loaded = true, hasData = false)
 

@@ -23,15 +23,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
-import pt.walintel.categorizing.RuleLearner
 import pt.walintel.core.statement.TransactionKind
-import pt.walintel.data.CategoryRepository
-import pt.walintel.data.RuleRepository
-import pt.walintel.data.TestClock
 import pt.walintel.data.Direction
 import pt.walintel.data.TestDatabase
 import pt.walintel.data.TransactionFilter
-import pt.walintel.data.TransactionRepository
 import pt.walintel.data.clearAndAwait
 import pt.walintel.data.closeAfterViewModels
 import pt.walintel.data.db.WalIntelDatabase
@@ -72,15 +67,8 @@ class TransactionsViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun viewModel(filter: TransactionFilter = TransactionFilter()) = TransactionsViewModel(
-        initialFilter = filter,
-        transactions = TransactionRepository(db),
-        categories = CategoryRepository(db),
-        learner = RuleLearner(db, RuleRepository(db, TestClock)),
-        appScope = appScope,
-        clock = FixedClock,
-        computeDispatcher = dispatcher,
-    ).also { store.own(it) }
+    private fun viewModel(filter: TransactionFilter = TransactionFilter()) =
+        transactionsViewModel(db, appScope, filter, computeDispatcher = dispatcher).also { store.own(it) }
 
     private fun TransactionsUiState.ids() = groups.flatMap { g -> g.items.map { it.transaction.id } }
 
@@ -174,6 +162,8 @@ class TransactionsViewModelTest {
         direction = Direction.IN,
         excludeKinds = setOf(TransactionKind.SALARY),
         unlinkedOnly = true,
+        // As Análise opens it: nobody's payment is waiting for a link.
+        noPerson = true,
     )
 
     /** A salary nobody categorized: «Por ligar» leaves it out. */

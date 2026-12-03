@@ -1,6 +1,7 @@
 package pt.walintel.core.analysis
 
 import pt.walintel.core.rules.CategoryType
+import pt.walintel.core.statement.Account
 import pt.walintel.core.statement.TransactionKind
 import pt.walintel.core.summary.summarizeMonth
 import java.time.DayOfWeek
@@ -40,6 +41,97 @@ class SeriesTest {
     }
 
     @Test
+    fun `ownAmountCents is the part of the movement that is the user's`() {
+        // No person: the whole amount.
+        assertEquals(-50_00, ownAmountCents(-50_00, null, null))
+        assertEquals(30_00, ownAmountCents(30_00, null, 10_00))
+        // A purchase partly someone else's: only the rest is the user's.
+        assertEquals(-20_00, ownAmountCents(-50_00, 7, 30_00))
+        // Their share defaults to the whole purchase.
+        assertEquals(0, ownAmountCents(-50_00, 7, null))
+        // Their share is limited to [0, the purchase].
+        assertEquals(0, ownAmountCents(-50_00, 7, 80_00))
+        assertEquals(-50_00, ownAmountCents(-50_00, 7, -10_00))
+        assertEquals(-50_00, ownAmountCents(-50_00, 7, 0))
+        // A payment from someone is never the user's income.
+        assertEquals(0, ownAmountCents(45_00, 7, null))
+        assertEquals(0, ownAmountCents(45_00, 7, 10_00))
+    }
+
+    @Test
+    fun `spendCents counts only the own share`() {
+        val day = d(2026, 11, 1)
+        val shared = exp(day, ownAmountCents(-50_00, 7, 30_00)).copy(fullAmountCents = -50_00)
+        assertEquals(20_00, shared.spendCents())
+        assertEquals(-50_00, shared.fullAmountCents)
+        // The bank amount is the default.
+        assertEquals(-1000, exp(day, -1000).fullAmountCents)
+    }
+
+    @Test
+    fun `comparableUsesCheckingOnly`() {
+        val oct = YearMonth.of(2026, 10)
+        val nov = YearMonth.of(2026, 11)
+        val card = { date: LocalDate -> exp(date, -500).copy(account = Account.MEAL_CARD) }
+        // The checking history starts on 15 November; the card goes back to 1 October.
+        val ms = listOf(
+            card(d(2026, 10, 1)),
+            card(d(2026, 10, 30)),
+            card(d(2026, 11, 1)),
+            exp(d(2026, 11, 15), -1000),
+            exp(d(2026, 11, 28), -1000),
+            exp(d(2026, 12, 1), -1000),
+        )
+        assertEquals(false, isComparable(ms, oct))
+        assertEquals(false, isComparable(ms, nov))
+        assertEquals(emptyMap(), categoryAverages(ms, YearMonth.of(2026, 12)))
+        // Only card movements: they are all there is, so they count.
+        val cardOnly = ms.filter { it.account == Account.MEAL_CARD }
+        assertEquals(true, isComparable(cardOnly, oct))
+    }
+
+    @Test
+    fun `the last covered date prefers the checking account`() {
+        val nov = YearMonth.of(2026, 11)
+        val card = { date: LocalDate -> exp(date, -500).copy(account = Account.MEAL_CARD) }
+        // Checking stops on 15 November; the card was imported later, up to 2 December.
+        val ms = listOf(
+            exp(d(2026, 10, 1), -1000),
+            exp(d(2026, 10, 31), -1000),
+            exp(d(2026, 11, 2), -1000),
+            exp(d(2026, 11, 15), -1000),
+            card(d(2026, 11, 28)),
+            card(d(2026, 12, 2)),
+        )
+        assertEquals(d(2026, 11, 15), lastCoveredDate(ms))
+        assertEquals(d(2026, 11, 15), lastCoveredDate(ms, nov))
+        // A month with card movements only is not covered while the checking account has data.
+        assertNull(lastCoveredDate(ms, YearMonth.of(2026, 12)))
+        // Only card movements: they are all there is.
+        assertEquals(d(2026, 12, 2), lastCoveredDate(ms.filter { it.account == Account.MEAL_CARD }))
+        assertNull(lastCoveredDate(emptyList()))
+        // The pace measures November up to the checking account's last day, not the card's.
+        assertEquals(15, pace(ms, nov)!!.day)
+        assertNull(pace(ms, YearMonth.of(2026, 12)))
+    }
+
+    @Test
+    fun `coverage counts movements left out of the spending`() {
+        val oct = YearMonth.of(2026, 10)
+        val nov = YearMonth.of(2026, 11)
+        // October starts with a purchase wholly someone else's: not spending, but it is data.
+        val theirs = exp(d(2026, 10, 1), 0)
+        val ms = listOf(exp(d(2026, 10, 20), -1000), exp(d(2026, 11, 3), -500))
+        val coverage = ms + theirs
+        assertEquals(false, isComparable(ms, oct))
+        assertEquals(true, isComparable(coverage, oct))
+        assertEquals(mapOf(1L to 1000L), categoryAverages(ms, nov, coverage))
+        assertEquals(0L, pace(ms, nov, coverage)!!.previousCents)
+        assertNull(pace(ms, nov)!!.previousCents)
+        assertEquals(emptyMap(), categoryAverages(ms, nov))
+    }
+
+    @Test
     fun `counterpartKey uses the counterparty for transfers only`() {
         val day = d(2026, 11, 1)
         assertEquals(
@@ -49,6 +141,13 @@ class SeriesTest {
         assertEquals("M:SHOP", mv(day, -1, kind = TransactionKind.TRANSFER_IN, counterparty = " ").counterpartKey())
         assertEquals("M:SHOP", mv(day, -1, kind = TransactionKind.TRANSFER_IN).counterpartKey())
         assertEquals("M:SHOP", mv(day, -1, counterparty = "X").counterpartKey())
+    }
+
+    @Test
+    fun `counterpartyKey is the transfer form of counterpartKey`() {
+        val transfer = mv(d(2026, 11, 1), 1, kind = TransactionKind.TRANSFER_IN, counterparty = " Fulano  de Tál ")
+        assertEquals("C:FULANO DE TAL", counterpartyKey(" Fulano  de Tál "))
+        assertEquals(transfer.counterpartKey(), counterpartyKey(transfer.counterparty!!))
     }
 
     private val nov = YearMonth.of(2026, 11)

@@ -23,15 +23,19 @@ import kotlinx.coroutines.launch
 import pt.walintel.analysis.toMovement
 import pt.walintel.categorizing.RuleLearner
 import pt.walintel.core.analysis.REFUND_WINDOW_DAYS
+import pt.walintel.core.analysis.counterpartyKey
+import pt.walintel.core.analysis.ownAmountCents
 import pt.walintel.core.analysis.refundCandidates
 import pt.walintel.core.analysis.yourShareCents
 import pt.walintel.core.rules.CategoryType
 import pt.walintel.core.rules.RuleSuggestion
 import pt.walintel.core.statement.TransactionKind
 import pt.walintel.data.CategoryRepository
+import pt.walintel.data.PersonRepository
 import pt.walintel.data.RefundRepository
 import pt.walintel.data.TransactionRepository
 import pt.walintel.data.db.CategoryEntity
+import pt.walintel.data.db.PersonEntity
 import pt.walintel.data.db.TransactionEntity
 import pt.walintel.data.db.TransactionWithCategory
 import pt.walintel.di.ApplicationScope
@@ -78,6 +82,30 @@ sealed interface RefundInfo {
     data class Split(val paidCents: Long, val receivedCents: Long, val shareCents: Long) : RefundInfo
 }
 
+/** What the detail says about people; a movement with nothing to say has none. */
+sealed interface PersonInfo {
+    /** A purchase that is nobody else's: «É de outra pessoa». */
+    data object OfferPurchase : PersonInfo
+
+    /**
+     * A credit that may be someone's payment: not a salary, not a load of the meal card and not
+     * linked as a refund. «Pagamento de…».
+     */
+    data object OfferPayment : PersonInfo
+
+    /** [person]'s purchase, of which [shareCents] is theirs. */
+    data class Purchase(val person: PersonEntity, val shareCents: Long, val amountCents: Long) : PersonInfo
+
+    /** A payment from [person]. */
+    data class Payment(val person: PersonEntity) : PersonInfo
+}
+
+/**
+ * The question asked after choosing [personId] ([personName]) for credit [txId], which comes from
+ * [counterparty]: are all credits from it their payments?
+ */
+data class PersonQuestion(val txId: Long, val personId: Long, val personName: String, val counterparty: String)
+
 data class DetailUiState(
     /** The open movement; null when the sheet is closed (or the movement is still loading). */
     val item: TransactionWithCategory? = null,
@@ -90,6 +118,11 @@ data class DetailUiState(
     /** The expenses the open credit may refund, while choosing one; null when not choosing. */
     val refundCandidates: List<TransactionWithCategory>? = null,
     val today: LocalDate = LocalDate.MIN,
+    val person: PersonInfo? = null,
+    /** Everyone, for the person picker. */
+    val people: List<PersonEntity> = emptyList(),
+    val pickingPerson: Boolean = false,
+    val personQuestion: PersonQuestion? = null,
 )
 
 sealed interface DetailEvent {
@@ -116,6 +149,7 @@ class DetailViewModel @Inject constructor(
     private val categories: CategoryRepository,
     private val learner: RuleLearner,
     private val refunds: RefundRepository,
+    private val people: PersonRepository,
     @ApplicationScope private val appScope: CoroutineScope,
     private val clock: Clock,
 ) : ViewModel() {
@@ -123,18 +157,25 @@ class DetailViewModel @Inject constructor(
     private val picking = MutableStateFlow(Picking())
     private val candidates = MutableStateFlow<List<TransactionWithCategory>?>(null)
     private val question = MutableStateFlow<RuleQuestion?>(null)
+    private val personUi = MutableStateFlow(PersonUi())
     private val _events = Channel<DetailEvent>(Channel.BUFFERED)
 
     /** One-off results for the screen (snackbar and haptics). */
     val events: Flow<DetailEvent> = _events.receiveAsFlow()
 
-    /** The open movement and its refund info, together so the sheet never opens with half of it. */
-    private val content: Flow<Pair<TransactionWithCategory, RefundInfo?>?> = openId.flatMapLatest { id ->
+    /**
+     * The open movement with its refund and person info, together so the sheet never opens with
+     * half of it.
+     */
+    private val content: Flow<Content?> = openId.flatMapLatest { id ->
         if (id == null) {
             flowOf(null)
         } else {
-            combine(transactions.observeOne(id), refunds.observeAll()) { item, links ->
-                item?.let { it to refundInfo(it, links) }
+            combine(transactions.observeOne(id), refunds.observeAll(), people.observeAll()) { item, links, everyone ->
+                item?.let {
+                    val refund = refundInfo(it, links)
+                    Content(it, refund, personInfo(it.transaction, refund, everyone), everyone)
+                }
             }
         }
     }
@@ -143,18 +184,21 @@ class DetailViewModel @Inject constructor(
         content,
         categories.observeAll(),
         picking,
-        question,
-        candidates,
-    ) { content, all, picking, question, candidates ->
+        combine(question, candidates, personUi, ::Asking),
+    ) { content, all, picking, asking ->
         DetailUiState(
-            item = content?.first,
+            item = content?.item,
             categories = all,
             picking = picking.open && content != null,
             pickerType = picking.type,
-            question = question,
-            refund = content?.second,
-            refundCandidates = candidates.takeIf { content != null },
+            question = asking.question,
+            refund = content?.refund,
+            refundCandidates = asking.candidates.takeIf { content != null },
             today = LocalDate.now(clock),
+            person = content?.person,
+            people = content?.people.orEmpty(),
+            pickingPerson = asking.person.picking && content != null,
+            personQuestion = asking.person.question,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DetailUiState())
 
@@ -180,6 +224,7 @@ class DetailViewModel @Inject constructor(
         picking.value = Picking()
         question.value = null
         candidates.value = null
+        personUi.value = PersonUi()
     }
 
     fun openPicker() {
@@ -258,8 +303,10 @@ class DetailViewModel @Inject constructor(
             val credit = transactions.observeOne(txId).first()?.transaction ?: return@launch
             // Archived categories too: old movements still show theirs.
             val byId = categories.observeAll(includeArchived = true).first().associateBy { it.id }
+            // A purchase of someone (even partly) never takes a refund: the person settles it.
             val recent = transactions
                 .between(credit.bookingDate.minusDays(REFUND_WINDOW_DAYS), credit.bookingDate)
+                .filter { it.personId == null }
                 .associateBy { it.id }
             val found = refundCandidates(credit.toMovement(byId), recent.values.map { it.toMovement(byId) }).map {
                 TransactionWithCategory(recent.getValue(it.id), it.categoryId?.let(byId::get))
@@ -290,6 +337,68 @@ class DetailViewModel @Inject constructor(
         appScope.launch { refunds.unlink(txId) }
     }
 
+    /** «É de outra pessoa» or «Pagamento de…»: the person picker. */
+    fun openPersonPicker() = personUi.update { it.copy(picking = true) }
+
+    fun closePersonPicker() = personUi.update { it.copy(picking = false) }
+
+    /**
+     * Makes the open movement [personId]'s. A credit with a counterparty asks first whether every
+     * credit from it is theirs (see [answerPerson]); anything else changes right away.
+     */
+    fun pickPerson(personId: Long) {
+        closePersonPicker()
+        val txId = openId.value ?: return
+        viewModelScope.launch {
+            val tx = transactions.observeOne(txId).first()?.transaction ?: return@launch
+            val counterparty = tx.counterparty?.takeIf { it.isNotBlank() }
+            if (tx.amountCents <= 0 || counterparty == null) {
+                assignPerson(txId, personId, ruleKey = null)
+                return@launch
+            }
+            val name = people.observeAll().first().firstOrNull { it.id == personId }?.name ?: return@launch
+            // The user may have closed this movement (or opened another) in the meantime.
+            if (openId.value == txId) {
+                personUi.update { it.copy(question = PersonQuestion(txId, personId, name, counterparty)) }
+            }
+        }
+    }
+
+    /** «Sempre que vier de X» ([always]) also saves a person rule; «Só esta» changes this credit only. */
+    fun answerPerson(always: Boolean) {
+        val q = personUi.value.question ?: return
+        personUi.update { it.copy(question = null) }
+        assignPerson(q.txId, q.personId, if (always) counterpartyKey(q.counterparty) else null)
+    }
+
+    /** Dismissing the question changes nothing. */
+    fun dismissPersonQuestion() = personUi.update { it.copy(question = null) }
+
+    /** Creates the person named [name] from the picker's «Nova pessoa» and chooses them. */
+    fun createPerson(name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch { pickPerson(people.create(name)) }
+    }
+
+    /** «Já não é de ninguém». */
+    fun clearPerson() {
+        val txId = openId.value ?: return
+        appScope.launch { people.assign(listOf(txId), null) }
+    }
+
+    /** The open purchase's person owes [cents] of it; null is the whole purchase. */
+    fun setShare(cents: Long?) {
+        val txId = openId.value ?: return
+        appScope.launch { people.setShare(txId, cents) }
+    }
+
+    private fun assignPerson(txId: Long, personId: Long, ruleKey: String?) {
+        appScope.launch {
+            people.assign(listOf(txId), personId)
+            if (ruleKey != null) people.addRule(ruleKey, personId)
+        }
+    }
+
     /**
      * [links] is credit id → expense id. Amounts, names and days never change, so one read does.
      */
@@ -299,6 +408,8 @@ class DetailViewModel @Inject constructor(
         if (expenseId != null) return transactions.get(listOf(expenseId)).firstOrNull()?.let(RefundInfo::RefundOf)
         if (tx.amountCents > 0) {
             return when {
+                // Someone's payment is never a refund.
+                tx.personId != null -> null
                 tx.kind == TransactionKind.SALARY -> null
                 tx.categoryId == null -> RefundInfo.Ask
                 item.category?.type == CategoryType.INCOME -> null
@@ -307,10 +418,12 @@ class DetailViewModel @Inject constructor(
         }
         val credits = transactions.get(links.filterValues { it == tx.id }.keys)
         if (credits.isEmpty()) return null
+        // What the user paid is their own share: a person's part is theirs to pay back.
+        val expense = tx.toMovement(emptyMap())
         return RefundInfo.Split(
-            paidCents = -tx.amountCents,
+            paidCents = -expense.amountCents,
             receivedCents = credits.sumOf { it.amountCents },
-            shareCents = yourShareCents(tx.toMovement(emptyMap()), credits.map { it.toMovement(emptyMap()) }),
+            shareCents = yourShareCents(expense, credits.map { it.toMovement(emptyMap()) }),
         )
     }
 
@@ -361,3 +474,40 @@ class DetailViewModel @Inject constructor(
 
 /** The category picker: whether it is open, and the only type it offers ([type] null for all). */
 private data class Picking(val open: Boolean = false, val type: CategoryType? = null)
+
+/** The person picker and the person rule question. */
+private data class PersonUi(val picking: Boolean = false, val question: PersonQuestion? = null)
+
+private data class Asking(val question: RuleQuestion?, val candidates: List<TransactionWithCategory>?, val person: PersonUi)
+
+private data class Content(
+    val item: TransactionWithCategory,
+    val refund: RefundInfo?,
+    val person: PersonInfo?,
+    val people: List<PersonEntity>,
+)
+
+/**
+ * What the detail offers about people for [tx] (see [PersonInfo]): its person, or the offer to
+ * give it one. A credit linked as a refund ([refund]) cannot be someone's payment too.
+ */
+internal fun personInfo(tx: TransactionEntity, refund: RefundInfo?, people: List<PersonEntity>): PersonInfo? {
+    val personId = tx.personId
+    if (personId != null) {
+        val person = people.firstOrNull { it.id == personId } ?: return null
+        return if (tx.amountCents < 0) {
+            PersonInfo.Purchase(person, ownAmountCents(tx.amountCents, personId, tx.personShareCents) - tx.amountCents, -tx.amountCents)
+        } else {
+            PersonInfo.Payment(person)
+        }
+    }
+    return when {
+        // Making it someone's would unlink its refunds: offered again once they are unlinked.
+        tx.amountCents < 0 && refund is RefundInfo.Split -> null
+        tx.amountCents < 0 -> PersonInfo.OfferPurchase
+        tx.amountCents == 0L -> null
+        tx.kind == TransactionKind.SALARY || tx.kind == TransactionKind.MEAL_CARD_LOAD -> null
+        refund is RefundInfo.RefundOf -> null
+        else -> PersonInfo.OfferPayment
+    }
+}

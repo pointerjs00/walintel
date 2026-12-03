@@ -31,11 +31,11 @@ private fun smallTotal(ms: List<Movement>, limitCents: Long): Pair<Int, Long> {
 /**
  * Small purchases (up to [limitCents]) of [month]. The projection is the mean small total of up to
  * 3 comparable earlier months (see [comparableMonthsBefore]) times 12, rounded HALF_UP once at the
- * end; null when there is no such month.
+ * end; null when there is no such month (judged on [coverage], see [isComparable]).
  */
-fun smallSpends(ms: List<Movement>, month: YearMonth, limitCents: Long = 500): SmallSpends {
+fun smallSpends(ms: List<Movement>, month: YearMonth, limitCents: Long = 500, coverage: List<Movement> = ms): SmallSpends {
     val (count, total) = smallTotal(ms.inMonth(month), limitCents)
-    val totals = comparableMonthsBefore(ms, month).map { smallTotal(ms.inMonth(it), limitCents).second }
+    val totals = comparableMonthsBefore(coverage, month).map { smallTotal(ms.inMonth(it), limitCents).second }
     val projection = if (totals.isEmpty()) null else divideHalfUp(totals.sum() * 12, totals.size.toLong())
     return SmallSpends(count, total, projection)
 }

@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -31,13 +32,19 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import pt.walintel.categorizing.BulkUndo
 import pt.walintel.categorizing.RuleLearner
+import pt.walintel.core.analysis.PersonBalance
+import pt.walintel.core.analysis.PersonItem
+import pt.walintel.core.analysis.personBalances
 import pt.walintel.core.rules.CategoryType
 import pt.walintel.core.rules.RuleSuggestion
+import pt.walintel.core.statement.Account
 import pt.walintel.data.CategoryRepository
 import pt.walintel.data.Direction
+import pt.walintel.data.PersonRepository
 import pt.walintel.data.TransactionFilter
 import pt.walintel.data.TransactionRepository
 import pt.walintel.data.db.CategoryEntity
+import pt.walintel.data.db.PersonEntity
 import pt.walintel.di.ApplicationScope
 import pt.walintel.di.DefaultDispatcher
 import pt.walintel.ui.categories.CategoryDraft
@@ -62,21 +69,32 @@ data class TransactionsUiState(
     val today: LocalDate = LocalDate.MIN,
     /** False until the first answer from the database, so nothing (not even "empty") flashes. */
     val loaded: Boolean = false,
+    /** Everyone, by name (the person chip's name and the selection's «É de…»). */
+    val people: List<PersonEntity> = emptyList(),
+    /** Where the user stands with the person [filter] keeps; null without one. */
+    val person: PersonSummary? = null,
 ) {
     /** Whether there is any movement at all, whatever the filter. */
     val hasData: Boolean get() = months.isNotEmpty()
 }
 
+/**
+ * [person]'s balance over their whole history (whatever else the filter narrows). Only a person
+ * with no movements ([hasMovements] false) can be deleted.
+ */
+data class PersonSummary(val person: PersonEntity, val balance: PersonBalance, val hasMovements: Boolean)
+
 /** Whether Análise's «por ligar» narrowing is on: shown as its own chip. */
 val TransactionFilter.isToLink: Boolean
     get() = excludeKinds.isNotEmpty() || unlinkedOnly
 
-internal fun TransactionFilter.withoutToLink() = copy(excludeKinds = emptySet(), unlinkedOnly = false)
+/** «Por ligar» narrows to nobody's credits too ([TransactionFilter.noPerson], which has no chip of its own). */
+internal fun TransactionFilter.withoutToLink() = copy(excludeKinds = emptySet(), unlinkedOnly = false, noPerson = false)
 
 /** Whether anything narrows the list. */
 val TransactionFilter.isActive: Boolean
     get() = text.isNotBlank() || categoryId != null || uncategorizedOnly || month != null || direction != null ||
-        isToLink
+        account != null || personId != null || noPerson || isToLink
 
 private data class Found(val filter: TransactionFilter, val groups: List<DayGroup>)
 
@@ -93,7 +111,12 @@ internal fun daysOf(clock: Clock): Flow<LocalDate> = flow {
     }
 }.distinctUntilChanged()
 
-private data class Lookups(val uncategorized: Int, val months: List<YearMonth>, val categories: List<CategoryEntity>)
+private data class Lookups(
+    val uncategorized: Int,
+    val months: List<YearMonth>,
+    val categories: List<CategoryEntity>,
+    val people: List<PersonEntity>,
+)
 
 /**
  * The movements list. It opens with [initialFilter] (from the route) and narrows it from the
@@ -111,6 +134,7 @@ class TransactionsViewModel @AssistedInject constructor(
     private val transactions: TransactionRepository,
     private val categories: CategoryRepository,
     private val learner: RuleLearner,
+    private val people: PersonRepository,
     @ApplicationScope private val appScope: CoroutineScope,
     clock: Clock,
     @DefaultDispatcher private val computeDispatcher: CoroutineDispatcher,
@@ -139,10 +163,23 @@ class TransactionsViewModel @AssistedInject constructor(
         transactions.observeUncategorizedCount(),
         transactions.observeMonthsWithData(),
         categories.observeAll(),
+        people.observeAll(),
         ::Lookups,
     )
 
-    val state: StateFlow<TransactionsUiState> = combine(found, lookups, daysOf(clock)) { f, c, today ->
+    /** The person the chips keep: all their movements, whatever else narrows the list. */
+    private val personMovements: Flow<Pair<Long, List<PersonItem>>?> =
+        chips.map { it.personId }.distinctUntilChanged().flatMapLatest { id ->
+            if (id == null) {
+                flowOf(null)
+            } else {
+                transactions.observe(TransactionFilter(personId = id)).map { items ->
+                    id to items.map { PersonItem(id, it.transaction.amountCents, it.transaction.personShareCents) }
+                }
+            }
+        }
+
+    val state: StateFlow<TransactionsUiState> = combine(found, lookups, daysOf(clock), personMovements) { f, c, today, mine ->
         TransactionsUiState(
             groups = f.groups,
             filter = f.filter,
@@ -151,6 +188,12 @@ class TransactionsViewModel @AssistedInject constructor(
             categories = c.categories,
             today = today,
             loaded = true,
+            people = c.people,
+            person = mine?.let { (id, items) ->
+                c.people.firstOrNull { it.id == id }?.let { person ->
+                    PersonSummary(person, personBalances(items).firstOrNull() ?: PersonBalance(id, 0, 0), items.isNotEmpty())
+                }
+            },
         )
     }.stateIn(
         viewModelScope,
@@ -188,6 +231,22 @@ class TransactionsViewModel @AssistedInject constructor(
     fun setMonth(m: YearMonth?) = editChips { it.copy(month = m) }
 
     fun setDirection(d: Direction?) = editChips { it.copy(direction = d) }
+
+    fun setAccount(a: Account?) = editChips { it.copy(account = a) }
+
+    /** Takes off the person chip: everyone's movements again. */
+    fun clearPerson() = editChips { it.copy(personId = null) }
+
+    /**
+     * Deletes the person the list keeps, if they have no movements (the menu only offers it then),
+     * and takes their chip off with them.
+     */
+    fun deletePerson() {
+        val id = chips.value.personId ?: return
+        appScope.launch {
+            if (people.delete(id)) editChips { if (it.personId == id) it.copy(personId = null) else it }
+        }
+    }
 
     fun clearFilters() {
         chips.value = TransactionFilter()
@@ -231,6 +290,38 @@ class TransactionsViewModel @AssistedInject constructor(
     }
 
     fun closeBulkPicker() = _bulk.update { it.copy(picking = false) }
+
+    /** «É de…»: the person picker for the selection. */
+    fun assignSelection() {
+        if (_selection.value.isNotEmpty()) _bulk.update { it.copy(pickingPerson = true) }
+    }
+
+    fun closePersonPicker() = _bulk.update { it.copy(pickingPerson = false) }
+
+    /**
+     * Makes the selected purchases [personId]'s, whole. Credits are left as they are (a payment is
+     * marked one at a time, from its detail), and so are purchases with refunds linked (assigning
+     * would unlink them); the snackbar says how many.
+     */
+    fun pickPersonForSelection(personId: Long) {
+        _bulk.update { it.copy(pickingPerson = false) }
+        val ids = _selection.value
+        if (ids.isEmpty()) return
+        clearSelection()
+        appScope.launch {
+            val (debits, others) = transactions.get(ids).partition { it.amountCents < 0 }
+            val refunded = people.withRefunds(debits.map { it.id })
+            val assigned = debits.map { it.id }.filterNot { it in refunded }
+            if (assigned.isNotEmpty()) people.assign(assigned, personId)
+            _events.send(TransactionsEvent.Assigned(assigned.size, others.count { it.amountCents > 0 }, refunded.size))
+        }
+    }
+
+    /** Creates a person from the picker's «Nova pessoa» and gives them the selection. */
+    fun createPersonForSelection(name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch { pickPersonForSelection(people.create(name)) }
+    }
 
     /**
      * Chooses [categoryId] for the selection. When every selected movement suggests the same rule
@@ -302,7 +393,7 @@ data class BulkQuestion(
     val similar: Int,
 )
 
-data class BulkUiState(val picking: Boolean = false, val question: BulkQuestion? = null)
+data class BulkUiState(val picking: Boolean = false, val question: BulkQuestion? = null, val pickingPerson: Boolean = false)
 
 sealed interface TransactionsEvent {
     /**
@@ -310,4 +401,10 @@ sealed interface TransactionsEvent {
      * back. [linkedSkipped] selected credits stayed with their expense.
      */
     data class Categorized(val count: Int, val linkedSkipped: Int, val undo: BulkUndo) : TransactionsEvent
+
+    /**
+     * [count] selected purchases are now someone's; [creditsSkipped] selected credits and
+     * [refundedSkipped] selected purchases with refunds linked were left alone.
+     */
+    data class Assigned(val count: Int, val creditsSkipped: Int, val refundedSkipped: Int) : TransactionsEvent
 }

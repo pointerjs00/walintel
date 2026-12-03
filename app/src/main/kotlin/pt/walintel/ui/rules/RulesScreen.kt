@@ -226,6 +226,7 @@ internal val TransactionKind.label: Int
         TransactionKind.REFUND -> R.string.kind_refund
         TransactionKind.FEE -> R.string.kind_fee
         TransactionKind.OTHER -> R.string.kind_other
+        TransactionKind.MEAL_CARD_LOAD -> R.string.kind_meal_card_load
     }
 
 private val RuleOrigin.label: Int

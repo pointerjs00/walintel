@@ -3,30 +3,44 @@ package pt.walintel.core.importing
 import pt.walintel.core.rules.RuleSpec
 import pt.walintel.core.rules.categoryFor
 import pt.walintel.core.rules.sortedForMatching
+import pt.walintel.core.statement.Account
 import pt.walintel.core.statement.InvalidRow
 import pt.walintel.core.statement.ParsedDescription
 import pt.walintel.core.statement.ParsedStatement
 import pt.walintel.core.statement.StatementRow
+import pt.walintel.core.statement.TransactionKind
 import pt.walintel.core.statement.UnknownFormatException
 import pt.walintel.core.statement.key
+import pt.walintel.core.statement.parseCardStatement
 import pt.walintel.core.statement.parseDescription
 import pt.walintel.core.statement.parseStatement
 import pt.walintel.core.text.normalize
+import pt.walintel.core.xls.XlsException
+import pt.walintel.core.xls.XlsReader
+import pt.walintel.core.xls.isXls
 import pt.walintel.core.xlsx.XlsxException
 import pt.walintel.core.xlsx.XlsxReader
 
-enum class ImportError { NOT_XLSX, UNKNOWN_FORMAT, EMPTY, NOTHING_READABLE }
+enum class ImportError { NOT_SPREADSHEET, UNKNOWN_FORMAT, EMPTY, NOTHING_READABLE }
 
 class ImportException(val error: ImportError) : Exception(error.name)
 
+private fun isZip(bytes: ByteArray): Boolean =
+    bytes.size >= 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte() &&
+        bytes[2] == 3.toByte() && bytes[3] == 4.toByte()
+
+/** Picks the format by content: `.xls` is the meal card, `.xlsx` (a zip) the checking account. */
 fun readStatement(bytes: ByteArray): ParsedStatement {
-    val sheet = try {
-        XlsxReader.readFirstSheet(bytes)
-    } catch (e: XlsxException) {
-        throw ImportException(ImportError.NOT_XLSX)
-    }
     val statement = try {
-        parseStatement(sheet)
+        when {
+            isXls(bytes) -> parseCardStatement(XlsReader.readFirstSheet(bytes))
+            isZip(bytes) -> parseStatement(XlsxReader.readFirstSheet(bytes))
+            else -> throw ImportException(ImportError.NOT_SPREADSHEET)
+        }
+    } catch (e: XlsException) {
+        throw ImportException(ImportError.NOT_SPREADSHEET)
+    } catch (e: XlsxException) {
+        throw ImportException(ImportError.NOT_SPREADSHEET)
     } catch (e: UnknownFormatException) {
         throw ImportException(ImportError.UNKNOWN_FORMAT)
     }
@@ -68,7 +82,15 @@ fun planImport(
             duplicates++
             continue
         }
-        val parsed = parseDescription(row.description, row.amountCents)
+        val parsed = when (row.account) {
+            Account.CHECKING -> parseDescription(row.description, row.amountCents)
+            Account.MEAL_CARD -> ParsedDescription(
+                kind = if (row.amountCents < 0) TransactionKind.PURCHASE else TransactionKind.MEAL_CARD_LOAD,
+                merchant = normalize(row.description),
+                counterparty = null,
+                code = null,
+            )
+        }
         val categoryId = categoryFor(parsed, normalize(row.description), sortedRules)
         planned += PlannedTransaction(row, key, parsed, categoryId)
     }

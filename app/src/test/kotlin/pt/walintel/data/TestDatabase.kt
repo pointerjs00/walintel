@@ -35,6 +35,14 @@ class MemorySeedMarker : SeedMarker {
     override suspend fun markSeeded() {
         seeded = true
     }
+
+    val added: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    override suspend fun isAdded(key: String) = key in added
+
+    override suspend fun markAdded(key: String) {
+        added += key
+    }
 }
 
 fun testSeeder(db: WalIntelDatabase, marker: SeedMarker = MemorySeedMarker(), clock: Clock = TestClock) =

@@ -16,9 +16,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import pt.walintel.core.analysis.RecurringState
 import pt.walintel.core.rules.CategoryType
 import pt.walintel.core.rules.RuleField
 import pt.walintel.core.rules.RuleOrigin
+import pt.walintel.core.statement.Account
 import pt.walintel.core.statement.TransactionKind
 import pt.walintel.data.db.WalIntelDatabase
 import java.io.File
@@ -166,8 +168,86 @@ class MigrationTest {
         assertTrue(db.dismissedTipDao().observeAll().first().isEmpty())
         db.openHelper.readableDatabase.query("PRAGMA user_version").use { c ->
             assertTrue(c.moveToFirst())
-            assertEquals(2, c.getInt(0))
+            assertEquals(3, c.getInt(0))
         }
+    }
+
+    /**
+     * The installed 0.2.x app has real data in version 2: the update keeps every category, rule,
+     * import, movement, refund link, budget, fixed-cost answer and dismissed tip; the movements and
+     * imports become CHECKING with no person, and the new tables start empty.
+     */
+    @Test
+    fun migrates2To3KeepsEverything() = runTest {
+        val day = LocalDate.of(2026, 10, 15).toEpochDay()
+        helper.createDatabase(2).apply {
+            execSQL(
+                "INSERT INTO categories (id, name, icon, colorIndex, type, sortOrder, isBetting, archived) " +
+                    "VALUES (1, 'Supermercado', 'cart', 2, 'EXPENSE', 0, 0, 0), " +
+                    "(2, 'Apostas', 'casino', 5, 'EXPENSE', 1, 1, 1)",
+            )
+            execSQL(
+                "INSERT INTO rules (id, text, field, kind, categoryId, priority, origin, createdAt) " +
+                    "VALUES (7, 'LOJA FICTICIA', 'MERCHANT', NULL, 1, 50, 'LEARNED', 1700000000000)",
+            )
+            execSQL(
+                "INSERT INTO imports (id, fileName, importedAt, read, added, duplicates, invalid, fromDate, toDate) " +
+                    "VALUES (3, 'extrato.xlsx', 1700000001000, 3, 3, 0, 0, $day, ${day + 2})",
+            )
+            insertTx(id = 10, day = day, description = "COMPRA LOJA FICTICIA", amount = -1250, categoryId = 1, manual = false)
+            insertTx(id = 11, day = day + 1, description = "COMPRA APOSTA FICTICIA", amount = -500, categoryId = 2, manual = true)
+            insertTx(id = 12, day = day + 2, description = "TRF IPS/R1-FULANO DE TAL", amount = 2000, categoryId = 1, manual = true)
+            execSQL("INSERT INTO refund_links (creditId, expenseId) VALUES (12, 10)")
+            execSQL("INSERT INTO budgets (categoryId, limitCents) VALUES (1, 30000)")
+            execSQL("INSERT INTO recurring_states (`key`, state) VALUES ('M:LOJA FICTICIA', 'CONFIRMED')")
+            execSQL("INSERT INTO dismissed_tips (`key`, dismissedAt) VALUES ('tip-1', 1700000002000)")
+            close()
+        }
+
+        // Validates the migrated schema against the exported 3.json.
+        helper.runMigrationsAndValidate(3).apply {
+            for (table in listOf("people", "person_rules")) {
+                prepare("SELECT COUNT(*) FROM $table").use { st ->
+                    assertTrue(st.step())
+                    assertEquals(0L, st.getLong(0), table)
+                }
+            }
+            prepare("PRAGMA foreign_key_check").use { st -> assertFalse(st.step(), "foreign key violations") }
+            close()
+        }
+
+        val db = WalIntelDatabase.open(context, DB).also { room = it }
+
+        val categories = db.categoryDao().observeAll(includeArchived = true).first()
+        assertEquals(listOf(1L, 2L), categories.map { it.id })
+        assertEquals(listOf("Supermercado", "Apostas"), categories.map { it.name })
+        assertTrue(categories[1].isBetting && categories[1].archived)
+        assertTrue(categories.all { it.key == null })
+
+        val rule = db.ruleDao().getAll().single()
+        assertEquals(7L to "LOJA FICTICIA", rule.id to rule.text)
+        assertEquals(RuleOrigin.LEARNED, rule.origin)
+
+        val import = db.importDao().observeAll().first().single()
+        assertEquals("extrato.xlsx", import.fileName)
+        assertEquals(Account.CHECKING, import.account)
+
+        val txs = db.transactionDao().between(LocalDate.ofEpochDay(day), LocalDate.ofEpochDay(day + 2))
+        assertEquals(listOf(10L, 11L, 12L), txs.map { it.id })
+        assertEquals(listOf(-1250L, -500L, 2000L), txs.map { it.amountCents })
+        assertEquals(listOf<Long?>(1, 2, 1), txs.map { it.categoryId })
+        assertEquals(listOf(false, true, true), txs.map { it.categoryManual })
+        assertEquals(listOf("key-10", "key-11", "key-12"), txs.map { it.key })
+        assertEquals("FULANO DE TAL", txs[2].counterparty)
+        assertTrue(txs.all { it.account == Account.CHECKING })
+        assertTrue(txs.all { it.personId == null && it.personShareCents == null })
+
+        assertEquals(mapOf(12L to 10L), db.refundLinkDao().observeAll().first().associate { it.creditId to it.expenseId })
+        assertEquals(30_000L, db.budgetDao().observeAll().first().single().limitCents)
+        assertEquals(RecurringState.CONFIRMED, db.recurringStateDao().observeAll().first().single().state)
+        assertEquals("tip-1", db.dismissedTipDao().observeAll().first().single().key)
+        assertTrue(db.personDao().getAll().isEmpty())
+        assertTrue(db.personRuleDao().getAll().isEmpty())
     }
 
     private fun SQLiteConnection.insertTx(

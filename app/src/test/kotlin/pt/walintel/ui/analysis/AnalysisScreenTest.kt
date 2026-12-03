@@ -27,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import pt.walintel.core.format.formatEuros
 import pt.walintel.core.statement.TransactionKind
 import pt.walintel.data.CategoryRepository
 import pt.walintel.data.Direction
@@ -339,12 +340,89 @@ class AnalysisScreenTest {
                     uncategorizedOnly = true,
                     month = november,
                     direction = Direction.IN,
-                    excludeKinds = setOf(TransactionKind.SALARY),
+                    excludeKinds = setOf(TransactionKind.SALARY, TransactionKind.MEAL_CARD_LOAD),
                     unlinkedOnly = true,
+                    noPerson = true,
                 ) to null,
                 TransactionFilter(month = november) to LocalDate.of(2026, 11, 10),
             ),
             opened,
         )
+    }
+
+    /** The screen alone over [state]. */
+    private fun show(state: AnalysisUiState) {
+        compose.setContent {
+            WalIntelTheme {
+                AnalysisScreen(state = state, contentPadding = PaddingValues(), onShowMonth = {}, onOpenSettings = {}, onImport = {})
+            }
+        }
+    }
+
+    private val cardChart = hasContentDescription("no fim ${formatEuros(cardBalances().last().second)}", substring = true)
+
+    @Test
+    fun balanceChartSwitchesAccount() {
+        show(twoAccountsAnalysisState())
+
+        compose.onNodeWithText("Saldo ao longo do tempo").performScrollTo()
+        compose.onNodeWithText("Conta à ordem").assertExists()
+        compose.onNode(cardChart).assertDoesNotExist()
+
+        compose.onNodeWithText("Cartão refeição").performScrollTo().performClick()
+
+        compose.waitUntil(5_000) { compose.onAllNodes(cardChart).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Conta à ordem").performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(cardChart).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun invalidCardBalanceShowsNote() {
+        show(twoAccountsAnalysisState(valid = false))
+
+        compose.onNodeWithText("Cartão refeição").performScrollTo().performClick()
+
+        waitFor("O saldo do cartão precisa do extrato completo, desde a criação do cartão")
+        compose.onNode(cardChart).assertDoesNotExist()
+    }
+
+    @Test
+    fun withOneAccountTheBalanceHasNoChoice() {
+        show(sampleAnalysisState())
+
+        compose.onNodeWithText("Saldo ao longo do tempo").assertExists()
+        compose.onNodeWithText("Cartão refeição").assertDoesNotExist()
+        compose.onNodeWithText("Conta à ordem").assertDoesNotExist()
+    }
+
+    @Test
+    fun settleSectionTexts() {
+        compose.setContent {
+            WalIntelTheme {
+                AnalysisScreen(
+                    state = peopleAnalysisState(),
+                    contentPadding = PaddingValues(),
+                    onShowMonth = {},
+                    onOpenSettings = {},
+                    onImport = {},
+                    onOpenTransactions = { filter, day -> opened += filter to day },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Acertos").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("A Mãe deve-te 23,40 €").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Contas certas com a Avó").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Deves 5,00 € ao Pai").performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithText("A Mãe deve-te 23,40 €").performClick()
+        assertEquals(listOf<Pair<TransactionFilter, LocalDate?>>(TransactionFilter(personId = 1) to null), opened)
+    }
+
+    @Test
+    fun withoutPeopleThereIsNoSettleSection() {
+        show(sampleAnalysisState())
+        compose.onNodeWithText("Reembolsos e devoluções").performScrollTo()
+        compose.onNodeWithText("Acertos").assertDoesNotExist()
     }
 }

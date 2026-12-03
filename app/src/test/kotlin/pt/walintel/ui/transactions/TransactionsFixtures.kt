@@ -6,11 +6,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import pt.walintel.categorizing.RuleLearner
 import pt.walintel.core.rules.CategoryType
+import pt.walintel.core.statement.Account
 import pt.walintel.core.statement.TransactionKind
+import pt.walintel.data.CategoryRepository
+import pt.walintel.data.PersonRepository
+import pt.walintel.data.RefundRepository
+import pt.walintel.data.RuleRepository
+import pt.walintel.data.TestClock
+import pt.walintel.data.TransactionFilter
+import pt.walintel.data.TransactionRepository
 import pt.walintel.data.db.CategoryEntity
 import pt.walintel.data.db.TransactionEntity
 import pt.walintel.data.db.TransactionWithCategory
+import pt.walintel.data.db.WalIntelDatabase
 import pt.walintel.data.testTransaction
 import pt.walintel.ui.navigation.TransactionsRoute
 import java.time.Clock
@@ -84,6 +97,20 @@ internal fun sampleItems(): List<TransactionWithCategory> {
 
 internal val SampleCategories = listOf(Groceries, Restaurants, Salary, Sports)
 
+/**
+ * [sampleItems] with meal card movements at an invented canteen (one with a long name), today and
+ * yesterday, newest first.
+ */
+internal fun withCardItems(): List<TransactionWithCategory> {
+    val card = listOf(
+        tx(30, Today, "CANTINA EXEMPLO", -900, Restaurants.id, orderInDay = 3),
+        tx(31, Today.minusDays(1), "CANTINA EXEMPLO DO PARQUE TECNOLOGICO NORTE", -1_200, Restaurants.id, orderInDay = 2),
+    ).map { TransactionWithCategory(it.copy(account = Account.MEAL_CARD), Restaurants) }
+    return (sampleItems() + card).sortedWith(
+        compareByDescending<TransactionWithCategory> { it.transaction.bookingDate }.thenByDescending { it.transaction.orderInDay },
+    )
+}
+
 /** The movements screen showing [state], with no view model (so no Hilt), for shell tests. */
 internal fun staticTransactions(
     selection: Set<Long> = emptySet(),
@@ -129,5 +156,40 @@ internal fun selectableTransactions(): @Composable (TransactionsRoute, PaddingVa
         onStartSelection = { selection = selection + it },
         onToggleSelection = { selection = if (it in selection) selection - it else selection + it },
         onClearSelection = { selection = emptySet() },
+    )
+}
+
+/** The movement detail's view model over [db]; its writes run in [appScope]. */
+internal fun detailViewModel(db: WalIntelDatabase, appScope: CoroutineScope, clock: Clock = FixedClock): DetailViewModel {
+    val learner = RuleLearner(db, RuleRepository(db, TestClock))
+    return DetailViewModel(
+        transactions = TransactionRepository(db),
+        categories = CategoryRepository(db),
+        learner = learner,
+        refunds = RefundRepository(db, learner),
+        people = PersonRepository(db, learner),
+        appScope = appScope,
+        clock = clock,
+    )
+}
+
+/** The movements list's view model over [db], opened with [filter]; its writes run in [appScope]. */
+internal fun transactionsViewModel(
+    db: WalIntelDatabase,
+    appScope: CoroutineScope,
+    filter: TransactionFilter = TransactionFilter(),
+    clock: Clock = FixedClock,
+    computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+): TransactionsViewModel {
+    val learner = RuleLearner(db, RuleRepository(db, TestClock))
+    return TransactionsViewModel(
+        initialFilter = filter,
+        transactions = TransactionRepository(db),
+        categories = CategoryRepository(db),
+        learner = learner,
+        people = PersonRepository(db, learner),
+        appScope = appScope,
+        clock = clock,
+        computeDispatcher = computeDispatcher,
     )
 }

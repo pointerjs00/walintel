@@ -21,6 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import pt.walintel.ui.components.MEAL_CARD_SYMBOL
 import pt.walintel.ui.components.Symbol
 import pt.walintel.ui.theme.WalIntelTheme
 import kotlin.test.assertEquals
@@ -77,5 +78,16 @@ class SymbolTest {
     fun theSymbolTakesExactlyItsSize() {
         compose.setContent { WalIntelTheme { Symbol("home", Modifier.testTag("symbol"), size = 20.dp) } }
         compose.onNodeWithTag("symbol").assertWidthIsEqualTo(20.dp).assertHeightIsEqualTo(20.dp)
+    }
+
+    /**
+     * The meal card's mark is a glyph of the font (its ligature exists), not the word drawn as
+     * text, which would spill far outside its box.
+     */
+    @Test
+    fun theMealCardSymbolIsAGlyphOfTheFont() {
+        assertEquals("credit_card", MEAL_CARD_SYMBOL)
+        val bounds = drawnBounds(MEAL_CARD_SYMBOL, 24.dp)
+        assertTrue(bounds.all { it in 0f..1f }, "Drawn at $bounds")
     }
 }

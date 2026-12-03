@@ -38,11 +38,19 @@ class DefaultsTest {
             Triple("Banco e comissões", "account_balance", e), Triple("Outros", "category", e),
             Triple("Ordenado", "work", CategoryType.INCOME),
             Triple("Outras entradas", "savings", CategoryType.INCOME),
+            Triple("Subsídio de refeição", "restaurant", CategoryType.INCOME),
             Triple("Transferências próprias", "sync_alt", CategoryType.NEUTRAL),
         )
         assertEquals(expected, defaultCategories.map { Triple(it.name, it.icon, it.type) })
         assertEquals(listOf("Apostas"), defaultCategories.filter { it.isBetting }.map { it.name })
         defaultCategories.forEachIndexed { i, c -> assertEquals(i % 12, c.colorIndex) }
+    }
+
+    @Test
+    fun mealAllowanceIsADefaultAddedLater() {
+        assertEquals("Subsídio de refeição", defaultCategories.single { it.key == MEAL_ALLOWANCE_KEY }.name)
+        assertEquals(listOf(MEAL_ALLOWANCE_KEY), laterDefaultCategoryKeys)
+        assertTrue(defaultRules.none { it.categoryKey in laterDefaultCategoryKeys })
     }
 
     private fun realRules(): List<RuleSpec> {

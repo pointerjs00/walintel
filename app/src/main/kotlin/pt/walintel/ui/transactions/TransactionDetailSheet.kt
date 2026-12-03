@@ -68,14 +68,20 @@ import pt.walintel.core.format.formatShortDay
 import pt.walintel.core.format.titleCase
 import pt.walintel.core.rules.CategoryType
 import pt.walintel.core.rules.RuleSuggestion
+import pt.walintel.core.statement.Account
 import pt.walintel.data.db.CategoryEntity
 import pt.walintel.data.db.TransactionWithCategory
 import pt.walintel.ui.categories.CategoryDraft
 import pt.walintel.ui.categories.CategoryEditor
 import pt.walintel.ui.components.AmountText
 import pt.walintel.ui.components.CategoryAvatar
+import pt.walintel.ui.components.EuroSheet
 import pt.walintel.ui.components.SectionCard
 import pt.walintel.ui.components.Symbol
+import pt.walintel.ui.components.label
+import pt.walintel.ui.components.personRuleText
+import pt.walintel.ui.components.personShareLabel
+import pt.walintel.ui.components.personShareText
 import pt.walintel.ui.rules.label
 import pt.walintel.ui.theme.WalTheme
 import java.time.LocalDate
@@ -129,6 +135,8 @@ fun TransactionDetail(viewModel: DetailViewModel, snackbar: SnackbarHostState) {
         }
     }
     var creating by rememberSaveable { mutableStateOf(false) }
+    var creatingPerson by rememberSaveable { mutableStateOf(false) }
+    var editingShare by rememberSaveable { mutableStateOf(false) }
     val item = state.item ?: return
 
     TransactionDetailSheet(
@@ -143,6 +151,10 @@ fun TransactionDetail(viewModel: DetailViewModel, snackbar: SnackbarHostState) {
         onRefund = viewModel::chooseExpense,
         onIncome = viewModel::openIncomePicker,
         onUnlink = viewModel::unlink,
+        person = state.person,
+        onPerson = viewModel::openPersonPicker,
+        onChangeShare = { editingShare = true },
+        onClearPerson = viewModel::clearPerson,
     )
     state.refundCandidates?.let { candidates ->
         RefundSheet(candidates, state.today, onPick = viewModel::link, onDismiss = viewModel::closeExpenses)
@@ -180,6 +192,75 @@ fun TransactionDetail(viewModel: DetailViewModel, snackbar: SnackbarHostState) {
             onDismiss = viewModel::dismissQuestion,
         )
     }
+    People(viewModel, state, creatingPerson, { creatingPerson = it }, editingShare, { editingShare = it })
+}
+
+/**
+ * The person picker (with «Nova pessoa»), the person rule question and the share of a purchase,
+ * for the movement open in [viewModel].
+ */
+@Composable
+private fun People(
+    viewModel: DetailViewModel,
+    state: DetailUiState,
+    creating: Boolean,
+    setCreating: (Boolean) -> Unit,
+    editingShare: Boolean,
+    setEditingShare: (Boolean) -> Unit,
+) {
+    val tx = state.item?.transaction ?: return
+    if (state.pickingPerson) {
+        PersonPickerSheet(
+            people = state.people,
+            selectedId = tx.personId,
+            onPick = viewModel::pickPerson,
+            onNew = {
+                viewModel.closePersonPicker()
+                setCreating(true)
+            },
+            onDismiss = viewModel::closePersonPicker,
+        )
+    }
+    if (creating) {
+        PersonNameDialog(
+            onCreate = { name ->
+                setCreating(false)
+                viewModel.createPerson(name)
+            },
+            onDismiss = { setCreating(false) },
+        )
+    }
+    state.personQuestion?.let { question ->
+        val from = titleCase(question.counterparty)
+        RuleQuestionDialog(
+            title = stringResource(R.string.person_rule_title, from),
+            text = personRuleText(from, question.personName),
+            onlyLabel = stringResource(R.string.person_rule_only_this),
+            onAlways = { viewModel.answerPerson(always = true) },
+            onOnly = { viewModel.answerPerson(always = false) },
+            onDismiss = viewModel::dismissPersonQuestion,
+        )
+    }
+    val purchase = state.person as? PersonInfo.Purchase
+    if (editingShare && purchase != null) {
+        val amount = formatEuros(purchase.amountCents)
+        EuroSheet(
+            label = personShareLabel(purchase.person.name),
+            currentCents = tx.personShareCents?.coerceIn(0L, purchase.amountCents),
+            onSave = viewModel::setShare,
+            onDismiss = { setEditingShare(false) },
+            range = 0L..purchase.amountCents,
+            error = stringResource(R.string.person_share_error, amount),
+            onEmpty = { viewModel.setShare(null) },
+        ) {
+            Text(stringResource(R.string.person_change_share), style = MaterialTheme.typography.titleLarge)
+            Text(
+                stringResource(R.string.person_share_hint, amount),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 /**
@@ -188,7 +269,8 @@ fun TransactionDetail(viewModel: DetailViewModel, snackbar: SnackbarHostState) {
  * extra columns the statement had; and an editable note, handed to [onNoteChange] as it is typed.
  * [refund] adds the question for an uncategorized credit ([onRefund], [onIncome]), «Ligar a uma
  * despesa» under a categorized credit's category ([onRefund] too), the expense a credit refunds
- * (whose category it then follows, until [onUnlink]) or an expense's split.
+ * (whose category it then follows, until [onUnlink]) or an expense's split. [person] adds whose
+ * the movement is ([onChangeShare] and [onClearPerson]) or the offer to say so ([onPerson]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -204,6 +286,10 @@ fun TransactionDetailSheet(
     onRefund: () -> Unit = {},
     onIncome: () -> Unit = {},
     onUnlink: () -> Unit = {},
+    person: PersonInfo? = null,
+    onPerson: () -> Unit = {},
+    onChangeShare: () -> Unit = {},
+    onClearPerson: () -> Unit = {},
 ) {
     val tx = item.transaction
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
@@ -225,6 +311,7 @@ fun TransactionDetailSheet(
                 onReset = onReset,
                 onLink = onRefund,
             )
+            PersonSection(person, onPerson, onChangeShare, onClearPerson)
             DetailsCard(item, today)
             // Each movement has its own field, started from its saved note.
             key(tx.id) { NoteField(tx.note.orEmpty(), onNoteChange) }
@@ -301,6 +388,91 @@ private fun RefundSection(
                     RefundInfo.Link, null -> Unit
                 }
             }
+        }
+    }
+}
+
+/**
+ * Whose the movement is: «É de outra pessoa» or «Pagamento de…» ([onPerson]) while it is nobody
+ * else's; then the person (and, for a purchase, their part, [onChangeShare]) and «Já não é de
+ * ninguém» ([onClear]). Nothing without [info].
+ */
+@Composable
+private fun PersonSection(info: PersonInfo?, onPerson: () -> Unit, onChangeShare: () -> Unit, onClear: () -> Unit) {
+    val motion = MaterialTheme.motionScheme
+    // What to keep showing while it shrinks away.
+    val last = remember { mutableStateOf(info) }
+    val shown = info ?: last.value
+    SideEffect { last.value = shown }
+    AnimatedVisibility(
+        visible = info != null,
+        enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
+        exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec()),
+    ) {
+        SectionCard(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            AnimatedContent(
+                targetState = shown,
+                transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) },
+                contentKey = { it?.javaClass },
+                label = "person",
+            ) { current ->
+                when (current) {
+                    PersonInfo.OfferPurchase -> PersonOffer(stringResource(R.string.person_of_someone), onPerson)
+                    PersonInfo.OfferPayment -> PersonOffer(stringResource(R.string.person_payment_from), onPerson)
+                    is PersonInfo.Purchase -> PersonOf(
+                        current.person.name,
+                        personShareText(current.person.name, current.shareCents),
+                        onChangeShare = onChangeShare,
+                        onClear = onClear,
+                    )
+                    is PersonInfo.Payment -> PersonOf(
+                        current.person.name,
+                        stringResource(R.string.person_of, current.person.name),
+                        onChangeShare = null,
+                        onClear = onClear,
+                    )
+                    null -> Unit
+                }
+            }
+        }
+    }
+}
+
+/** A whole-width 48 dp line that offers to give the movement a person. */
+@Composable
+private fun PersonOffer(text: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Symbol("person_add", tint = MaterialTheme.colorScheme.primary)
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
+        Symbol("chevron_right", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** The person ([text] says whose, and their part); [onChangeShare] only for a purchase. */
+@Composable
+private fun PersonOf(name: String, text: String, onChangeShare: (() -> Unit)?, onClear: () -> Unit) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            PersonAvatar(name)
+            Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        }
+        Row(Modifier.align(Alignment.End)) {
+            if (onChangeShare != null) {
+                TextButton(onClick = onChangeShare) { Text(stringResource(R.string.person_change_share)) }
+            }
+            TextButton(onClick = onClear) { Text(stringResource(R.string.person_clear)) }
         }
     }
 }
@@ -458,7 +630,10 @@ private fun DetailsCard(item: TransactionWithCategory, today: LocalDate) {
         Text(stringResource(R.string.detail_details), style = MaterialTheme.typography.titleSmall)
         Line(stringResource(R.string.detail_description), tx.description)
         Line(stringResource(R.string.detail_kind), stringResource(tx.kind.label))
-        Line(stringResource(R.string.detail_balance), formatEuros(tx.balanceAfterCents))
+        Line(stringResource(R.string.detail_account), stringResource(tx.account.label))
+        // The card's statement has no balance column: the app adds it up.
+        val balanceLabel = if (tx.account == Account.MEAL_CARD) R.string.detail_balance_calculated else R.string.detail_balance
+        Line(stringResource(balanceLabel), formatEuros(tx.balanceAfterCents))
         if (tx.valueDate != tx.bookingDate) {
             Line(stringResource(R.string.detail_value_date), formatRelativeDay(tx.valueDate, today))
         }
@@ -532,19 +707,38 @@ fun RuleQuestionDialog(
     onDismiss: () -> Unit,
 ) {
     val text = titleCase(suggestion.text)
+    RuleQuestionDialog(
+        title = stringResource(R.string.rule_question_title, text),
+        text = if (similar > 0) {
+            pluralStringResource(R.plurals.rule_question_similar, similar, similar, categoryName)
+        } else {
+            stringResource(R.string.rule_question_none, text, categoryName)
+        },
+        onlyLabel = onlyLabel,
+        onAlways = onAlways,
+        onOnly = onOnly,
+        onDismiss = onDismiss,
+    )
+}
+
+/**
+ * Asks whether a choice should become a rule: [title] and [text] say which, «Sim, sempre»
+ * ([onAlways]) learns it and [onlyLabel] ([onOnly]) does not.
+ */
+@Composable
+fun RuleQuestionDialog(
+    title: String,
+    text: String,
+    onlyLabel: String,
+    onAlways: () -> Unit,
+    onOnly: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Symbol("auto_awesome") },
-        title = { Text(stringResource(R.string.rule_question_title, text), textAlign = TextAlign.Center) },
-        text = {
-            Text(
-                if (similar > 0) {
-                    pluralStringResource(R.plurals.rule_question_similar, similar, similar, categoryName)
-                } else {
-                    stringResource(R.string.rule_question_none, text, categoryName)
-                },
-            )
-        },
+        title = { Text(title, textAlign = TextAlign.Center) },
+        text = { Text(text) },
         confirmButton = { TextButton(onClick = onAlways) { Text(stringResource(R.string.rule_question_always)) } },
         dismissButton = { TextButton(onClick = onOnly) { Text(onlyLabel) } },
     )

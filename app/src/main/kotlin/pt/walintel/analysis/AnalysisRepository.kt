@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.shareIn
 import pt.walintel.core.analysis.MonthTotal
 import pt.walintel.core.analysis.Movement
+import pt.walintel.core.analysis.PersonBalance
+import pt.walintel.core.analysis.PersonItem
 import pt.walintel.core.analysis.RecurringState
 import pt.walintel.core.analysis.bettingBalance
 import pt.walintel.core.analysis.categoryAverages
@@ -25,13 +27,18 @@ import pt.walintel.core.analysis.dailySpend
 import pt.walintel.core.analysis.detectRecurring
 import pt.walintel.core.analysis.endOfDayBalances
 import pt.walintel.core.analysis.isComparable
+import pt.walintel.core.analysis.lastCoveredDate
 import pt.walintel.core.analysis.monthRecap
 import pt.walintel.core.analysis.monthlyHistory
+import pt.walintel.core.analysis.ownAmountCents
 import pt.walintel.core.analysis.pace
+import pt.walintel.core.analysis.personBalances
 import pt.walintel.core.analysis.smallSpends
 import pt.walintel.core.analysis.topMerchants
 import pt.walintel.core.analysis.weekdayPattern
+import pt.walintel.core.importing.runningBalances
 import pt.walintel.core.rules.CategoryType
+import pt.walintel.core.statement.Account
 import pt.walintel.core.statement.TransactionKind
 import pt.walintel.core.summary.SummaryItem
 import pt.walintel.core.summary.summarizeMonth
@@ -40,15 +47,18 @@ import pt.walintel.core.tips.TipThresholds
 import pt.walintel.core.tips.computeTips
 import pt.walintel.data.BudgetRepository
 import pt.walintel.data.CategoryRepository
+import pt.walintel.data.PersonRepository
 import pt.walintel.data.RecurringRepository
 import pt.walintel.data.RefundRepository
 import pt.walintel.data.SettingsRepository
 import pt.walintel.data.TipRepository
 import pt.walintel.data.TransactionRepository
 import pt.walintel.data.db.CategoryEntity
+import pt.walintel.data.db.PersonEntity
 import pt.walintel.data.db.TransactionEntity
 import pt.walintel.di.ApplicationScope
 import pt.walintel.di.DefaultDispatcher
+import java.time.LocalDate
 import java.time.YearMonth
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -67,6 +77,8 @@ internal data class AnalysisInputs(
     val recurringStates: Map<String, RecurringState>,
     val dismissed: Set<String>,
     val thresholds: TipThresholds,
+    /** Everyone the user settles up with, also those without movements. */
+    val people: List<PersonEntity> = emptyList(),
 )
 
 /** How long the shared inputs and analyses outlive their last collector (e.g. a tab switch). */
@@ -109,6 +121,7 @@ class AnalysisRepository internal constructor(
         categories: CategoryRepository,
         budgets: BudgetRepository,
         refunds: RefundRepository,
+        people: PersonRepository,
         recurring: RecurringRepository,
         tips: TipRepository,
         settings: SettingsRepository,
@@ -124,6 +137,7 @@ class AnalysisRepository internal constructor(
             recurring.observeStates(),
             tips.observeDismissed(),
             settings.tipThresholds,
+            people.observeAll(),
         ) { values ->
             @Suppress("UNCHECKED_CAST")
             AnalysisInputs(
@@ -134,6 +148,7 @@ class AnalysisRepository internal constructor(
                 recurringStates = values[4] as Map<String, RecurringState>,
                 dismissed = values[5] as Set<String>,
                 thresholds = values[6] as TipThresholds,
+                people = values[7] as List<PersonEntity>,
             )
         },
         latestMonth = transactions.observeLatest().map { latest -> latest?.bookingDate?.let(YearMonth::from) },
@@ -183,7 +198,7 @@ class AnalysisRepository internal constructor(
         .map { result ->
             result.mapCatching { inputs ->
                 val categories = inputs.categories.associateBy { it.id }
-                categoryHistory(inputs.transactions.map { it.toMovement(categories) }, categoryId, endMonth, HISTORY_MONTHS)
+                categoryHistory(inputs.transactions.toMovements(categories), categoryId, endMonth, HISTORY_MONTHS)
             }.onFailure { if (result.isSuccess) onError(it) }
         }
         .flowOn(computeDispatcher)
@@ -194,7 +209,8 @@ class AnalysisRepository internal constructor(
 }
 
 /**
- * The movement as the analysis functions see it; a category that no longer exists counts as none.
+ * The movement as the analysis functions see it: its own share ([ownAmountCents]) as the amount,
+ * the bank's in [Movement.fullAmountCents]. A category that no longer exists counts as none.
  */
 internal fun TransactionEntity.toMovement(categories: Map<Long, CategoryEntity>): Movement {
     val category = categoryId?.let(categories::get)
@@ -202,7 +218,7 @@ internal fun TransactionEntity.toMovement(categories: Map<Long, CategoryEntity>)
         id = id,
         date = bookingDate,
         orderInDay = orderInDay,
-        amountCents = amountCents,
+        amountCents = ownAmountCents(amountCents, personId, personShareCents),
         balanceAfterCents = balanceAfterCents,
         categoryId = category?.id,
         categoryType = category?.type,
@@ -210,15 +226,64 @@ internal fun TransactionEntity.toMovement(categories: Map<Long, CategoryEntity>)
         kind = kind,
         merchant = merchant,
         counterparty = counterparty,
+        account = account,
+        fullAmountCents = amountCents,
     )
+}
+
+/**
+ * What the analysis sees of a movement: none of it when it is wholly someone else's (a purchase
+ * all theirs, or their payment). Only the balances see those.
+ */
+private fun Movement.isAnalysed(personId: Long?) = personId == null || amountCents != 0L
+
+/** [toMovement] for each of these, leaving out those wholly someone else's (see [isAnalysed]). */
+internal fun List<TransactionEntity>.toMovements(categories: Map<Long, CategoryEntity>): List<Movement> =
+    mapNotNull { tx -> tx.toMovement(categories).takeIf { it.isAnalysed(tx.personId) } }
+
+/**
+ * Per account with movements, its end-of-day balances over the [HISTORY_MONTHS] months ending at
+ * [month], up to the account's last movement in [month] (or its latest before the month's end,
+ * when the month has none).
+ */
+private fun accountBalances(all: List<Movement>, month: YearMonth): Map<Account, List<Pair<LocalDate, Long>>> {
+    val historyStart = month.minusMonths(HISTORY_MONTHS - 1L).atDay(1)
+    return all.groupBy { it.account }.mapValues { (_, ms) ->
+        val lastInMonth = ms.filter { YearMonth.from(it.date) == month }.maxOfOrNull { it.date }
+        val end = lastInMonth ?: minOf(ms.maxOf { it.date }, month.atEndOfMonth())
+        if (end < historyStart) emptyList() else endOfDayBalances(ms, historyStart, end)
+    }
+}
+
+/** Whether the card's running sum from 0, oldest first, never goes negative (see [runningBalances]). */
+private fun cardBalanceValid(all: List<Movement>): Boolean = runningBalances(
+    all.filter { it.account == Account.MEAL_CARD }
+        .sortedWith(compareBy({ it.date }, { it.orderInDay }, { it.id }))
+        .map { it.fullAmountCents },
+) != null
+
+/** Everyone's balance; a person without movements is even. Same order as [personBalances]. */
+private fun peopleBalances(transactions: List<TransactionEntity>, people: List<PersonEntity>): List<PersonBalance> {
+    val withMovements = personBalances(
+        transactions.mapNotNull { tx -> tx.personId?.let { PersonItem(it, tx.amountCents, tx.personShareCents) } },
+    )
+    val seen = withMovements.mapTo(HashSet()) { it.personId }
+    return (withMovements + people.filter { it.id !in seen }.map { PersonBalance(it.id, 0, 0) })
+        .sortedWith(compareByDescending<PersonBalance> { it.balanceCents }.thenBy { it.personId })
 }
 
 internal fun computeAnalysis(month: YearMonth, inputs: AnalysisInputs): MonthAnalysis {
     val categories = inputs.categories.associateBy { it.id }
-    val ms = inputs.transactions.map { it.toMovement(categories) }
+    // Every movement: the balances, and the coverage (whether a month has data is not about whose
+    // spending it is). The spending only sees the user's own share ([ms]).
+    val all = inputs.transactions.map { it.toMovement(categories) }
+    val ms = inputs.transactions.toMovements(categories)
     val inMonth = ms.filter { YearMonth.from(it.date) == month }
-    val lastDay = inMonth.maxOfOrNull { it.date }
-    val latest = ms.maxOfOrNull { it.date }
+    // Any movement makes the month one with data (Início shows it), the card's too.
+    val lastDay = all.filter { YearMonth.from(it.date) == month }.maxOfOrNull { it.date }
+    // How far the history is up to date is the checking account's (see [lastCoveredDate]), like
+    // the pace and the tips: a later card import does not close a month.
+    val latest = lastCoveredDate(all)
 
     val summary = summarizeMonth(inMonth.map { SummaryItem(it.amountCents, it.categoryId, it.categoryType) })
     val spentByCategory = summary.expenses.mapNotNull { t -> t.categoryId?.let { it to t.totalCents } }.toMap()
@@ -227,21 +292,15 @@ internal fun computeAnalysis(month: YearMonth, inputs: AnalysisInputs): MonthAna
     val budgets = inputs.budgets.filterKeys { categories[it]?.type == CategoryType.EXPENSE }
 
     val previous = month.minusMonths(1)
-    val previousComparable = isComparable(ms, previous)
+    val previousComparable = isComparable(all, previous)
 
-    val historyStart = month.minusMonths(HISTORY_MONTHS - 1L).atDay(1)
-    val balancesEnd = lastDay ?: latest?.let { minOf(it, month.atEndOfMonth()) }
-    val balances = if (balancesEnd == null || balancesEnd < historyStart) {
-        emptyList()
-    } else {
-        endOfDayBalances(ms, historyStart, balancesEnd)
-    }
-
+    // A person's payment is not in [ms], so it is never waiting for a link.
     val credits = inMonth.filter { it.amountCents > 0 }
     val refunds = RefundsSummary(
         receivedCents = credits.filter { it.id in inputs.links }.sumOf { it.amountCents },
         toLinkCount = credits.count {
-            it.kind != TransactionKind.SALARY && it.categoryId == null && it.id !in inputs.links
+            it.kind != TransactionKind.SALARY && it.kind != TransactionKind.MEAL_CARD_LOAD &&
+                it.categoryId == null && it.id !in inputs.links
         },
     )
 
@@ -249,15 +308,16 @@ internal fun computeAnalysis(month: YearMonth, inputs: AnalysisInputs): MonthAna
         month = month,
         lastDay = lastDay,
         summary = summary,
-        pace = pace(ms, month),
+        pace = pace(ms, month, all),
         dailyCumulative = dailyCumulativeSpend(ms, month),
         previousDailyCumulative = if (previousComparable) dailyCumulativeSpend(ms, previous) else null,
         previousComparable = previousComparable,
-        averages = categoryAverages(ms, month),
+        averages = categoryAverages(ms, month, all),
         history = monthlyHistory(ms, month, HISTORY_MONTHS),
-        balances = balances,
+        balances = accountBalances(all, month),
+        cardBalanceValid = cardBalanceValid(all),
         merchants = topMerchants(ms, month),
-        small = smallSpends(ms, month, inputs.thresholds.smallSpendCents),
+        small = smallSpends(ms, month, inputs.thresholds.smallSpendCents, all),
         smallLimitCents = inputs.thresholds.smallSpendCents,
         weekday = lastDay?.let { weekdayPattern(ms, it, inputs.thresholds.weekdayFactor) },
         dailySpend = dailySpend(ms, month),
@@ -276,9 +336,12 @@ internal fun computeAnalysis(month: YearMonth, inputs: AnalysisInputs): MonthAna
                 recurringStates = inputs.recurringStates,
                 thresholds = inputs.thresholds,
                 dismissed = inputs.dismissed,
+                coverage = all,
             ),
         ),
-        recap = monthRecap(ms, month, latest),
+        recap = monthRecap(ms, month, latest, all),
         categories = categories,
+        people = peopleBalances(inputs.transactions, inputs.people),
+        personNames = inputs.people.associate { it.id to it.name },
     )
 }

@@ -1,10 +1,13 @@
 package pt.walintel.ui.analysis
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,6 +19,9 @@ import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +57,7 @@ import pt.walintel.core.analysis.WeekdayPattern
 import pt.walintel.core.format.formatEuros
 import pt.walintel.core.format.formatMonthName
 import pt.walintel.core.format.formatShortDay
+import pt.walintel.core.statement.Account
 import pt.walintel.core.tips.Tip
 import pt.walintel.data.TransactionFilter
 import pt.walintel.data.db.CategoryEntity
@@ -61,6 +68,7 @@ import pt.walintel.ui.charts.WeekdayChart
 import pt.walintel.ui.components.AmountText
 import pt.walintel.ui.components.SectionCard
 import pt.walintel.ui.components.Symbol
+import pt.walintel.ui.components.label
 import pt.walintel.ui.theme.WalTheme
 import pt.walintel.ui.theme.tabular
 import pt.walintel.ui.tips.TipCard
@@ -440,12 +448,56 @@ internal fun WeekdaySection(
     }
 }
 
-/** «Saldo ao longo do tempo»: the end-of-day balance over the 6 months. */
+/**
+ * «Saldo ao longo do tempo»: one account's end-of-day balance over the 6 months. With both
+ * [accounts] a segmented choice switches between them, the checking account first; never a sum.
+ * While the card's balance is not valid ([cardValid] false), its line gives way to a note.
+ */
 @Composable
-internal fun BalanceSection(balances: List<Pair<LocalDate, Long>>, modifier: Modifier) {
+internal fun BalanceSection(
+    balances: Map<Account, List<Pair<LocalDate, Long>>>,
+    accounts: List<Account>,
+    cardValid: Boolean,
+    modifier: Modifier,
+) {
+    var chosen by rememberSaveable { mutableStateOf(accounts.first()) }
+    // The choice may be of an account this month no longer shows.
+    val shown = chosen.takeIf { it in accounts } ?: accounts.first()
+    val motion = MaterialTheme.motionScheme
     SectionCard(modifier) {
         SectionTitle(stringResource(R.string.analysis_balance))
-        BalanceChart(balances, Modifier.fillMaxWidth())
+        if (accounts.size > 1) {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                accounts.forEachIndexed { index, account ->
+                    SegmentedButton(
+                        selected = account == shown,
+                        onClick = { chosen = account },
+                        shape = SegmentedButtonDefaults.itemShape(index, accounts.size),
+                        icon = {
+                            SegmentedButtonDefaults.Icon(
+                                active = account == shown,
+                                activeContent = { Symbol("check", size = SegmentedButtonDefaults.IconSize) },
+                            )
+                        },
+                        label = { Text(stringResource(account.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    )
+                }
+            }
+        }
+        AnimatedContent(
+            targetState = shown,
+            transitionSpec = {
+                (fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()))
+                    .using(SizeTransform(clip = false) { _, _ -> motion.defaultSpatialSpec() })
+            },
+            label = "balanceAccount",
+        ) { account ->
+            if (account == Account.MEAL_CARD && !cardValid) {
+                Muted(stringResource(R.string.analysis_balance_card_incomplete), Modifier.fillMaxWidth().padding(vertical = 8.dp))
+            } else {
+                BalanceChart(balances[account].orEmpty(), Modifier.fillMaxWidth())
+            }
+        }
     }
 }
 

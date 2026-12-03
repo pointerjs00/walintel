@@ -1,5 +1,6 @@
 package pt.walintel.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -10,12 +11,18 @@ import pt.walintel.core.analysis.RecurringState
 import pt.walintel.core.rules.CategoryType
 import pt.walintel.core.rules.RuleField
 import pt.walintel.core.rules.RuleOrigin
+import pt.walintel.core.statement.Account
 import pt.walintel.core.statement.TransactionKind
 import java.time.LocalDate
 
 // Enums are stored by name (Room's default); LocalDate as epochDay (see Converters).
 
-@Entity(tableName = "categories")
+/**
+ * [key] names a default category the app looks up (e.g.
+ * [MEAL_ALLOWANCE_KEY][pt.walintel.core.rules.MEAL_ALLOWANCE_KEY]); null for the user's own and for
+ * the defaults created before version 3.
+ */
+@Entity(tableName = "categories", indices = [Index(value = ["key"], unique = true)])
 data class CategoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
@@ -25,6 +32,7 @@ data class CategoryEntity(
     val sortOrder: Int,
     val isBetting: Boolean = false,
     val archived: Boolean = false,
+    @ColumnInfo(defaultValue = "NULL") val key: String? = null,
 )
 
 @Entity(
@@ -61,6 +69,7 @@ data class ImportEntity(
     val invalid: Int,
     val fromDate: LocalDate?,
     val toDate: LocalDate?,
+    @ColumnInfo(defaultValue = "CHECKING") val account: Account = Account.CHECKING,
 )
 
 @Entity(
@@ -72,11 +81,19 @@ data class ImportEntity(
             childColumns = ["categoryId"],
             onDelete = ForeignKey.SET_NULL,
         ),
+        ForeignKey(
+            entity = PersonEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["personId"],
+            onDelete = ForeignKey.SET_NULL,
+        ),
     ],
     indices = [
         Index(value = ["key"], unique = true),
         Index(value = ["bookingDate", "orderInDay"]),
         Index(value = ["categoryId"]),
+        Index(value = ["account"]),
+        Index(value = ["personId"]),
     ],
 )
 data class TransactionEntity(
@@ -104,6 +121,39 @@ data class TransactionEntity(
     val importId: Long,
     /** normalize(description + counterparty + note); see [pt.walintel.data.searchTextFor]. */
     val searchText: String,
+    @ColumnInfo(defaultValue = "CHECKING") val account: Account = Account.CHECKING,
+    /** Whose this movement is: a purchase (or part of one) they owe, or a payment from them. */
+    val personId: Long? = null,
+    /** The part of a purchase that [personId] owes; null is the whole amount. */
+    val personShareCents: Long? = null,
+)
+
+/** Someone the user settles up with. Names are unique, ignoring (ASCII) case. */
+@Entity(tableName = "people", indices = [Index(value = ["name"], unique = true)])
+data class PersonEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(collate = ColumnInfo.NOCASE) val name: String,
+)
+
+/**
+ * New credits whose [counterpartyKey] ([pt.walintel.core.analysis.counterpartyKey]) matches are
+ * payments from [personId]; applied on import. Deleting the person deletes their rules.
+ */
+@Entity(
+    tableName = "person_rules",
+    foreignKeys = [
+        ForeignKey(
+            entity = PersonEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["personId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("personId")],
+)
+data class PersonRuleEntity(
+    @PrimaryKey val counterpartyKey: String,
+    val personId: Long,
 )
 
 /** The monthly spending limit of a category; goes with the category. */

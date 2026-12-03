@@ -8,7 +8,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import pt.walintel.analysis.AnalysisRepository
+import pt.walintel.data.TestClock
+import pt.walintel.data.TipRepository
+import pt.walintel.data.TransactionRepository
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -20,6 +29,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import pt.walintel.core.statement.Account
+import pt.walintel.core.statement.TransactionKind
 import pt.walintel.data.BudgetRepository
 import pt.walintel.data.CategoryRepository
 import pt.walintel.data.TestDatabase
@@ -28,6 +39,7 @@ import pt.walintel.data.closeAfterViewModels
 import pt.walintel.data.db.WalIntelDatabase
 import pt.walintel.data.testImporter
 import pt.walintel.data.testSeeder
+import pt.walintel.data.testTransaction
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -94,6 +106,110 @@ class HomeViewModelTest {
             assertEquals(5_000, state.summary!!.inCents)
             assertEquals(1, state.uncategorizedCount)
             assertTrue(state.categories.isNotEmpty())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    /** Card movements as the importer stores them: [balance] is the running sum from the card's start. */
+    private fun insertCard(vararg rows: Triple<LocalDate, Long, Long>) = runBlocking {
+        db.transactionDao().insertAll(
+            rows.mapIndexed { i, (date, amount, balance) ->
+                testTransaction("CARTAO $i", amount, date, merchant = "RESTAURANTE FICTICIO", key = "MC|$i").copy(
+                    account = Account.MEAL_CARD,
+                    kind = if (amount > 0) TransactionKind.MEAL_CARD_LOAD else TransactionKind.PURCHASE,
+                    balanceAfterCents = balance,
+                )
+            },
+        )
+    }
+
+    @Test
+    fun homeShowsBothBalances() = runTest {
+        import(R1, R2, R3)
+        // The card's last movement is after the account's: it must not become the account's balance.
+        insertCard(
+            Triple(LocalDate.of(2026, 11, 1), 10_000, 10_000),
+            Triple(LocalDate.of(2026, 11, 30), -1_000, 9_000),
+        )
+        viewModel().state.test {
+            val state = awaitState { it.loaded && it.summary != null && it.cardBalanceCents != null }
+            assertEquals(116_800, state.balanceCents)
+            assertEquals(LocalDate.of(2026, 11, 29), state.balanceDate)
+            assertEquals(9_000, state.cardBalanceCents)
+            assertEquals(LocalDate.of(2026, 11, 30), state.cardBalanceDate)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun homeHidesInvalidCardBalance() = runTest {
+        import(R1, R2, R3)
+        // A purchase before any load: the stored card movements do not start at the card's start.
+        insertCard(Triple(LocalDate.of(2026, 11, 30), -1_000, -1_000))
+        viewModel().state.test {
+            val state = awaitState { it.loaded && it.summary != null }
+            assertEquals(116_800, state.balanceCents)
+            assertEquals(LocalDate.of(2026, 11, 29), state.balanceDate)
+            assertNull(state.cardBalanceCents)
+            assertNull(state.cardBalanceDate)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun theCardBalanceDoesNotWaitForTheMonthOnScreen() = runTest {
+        import(R1, R2, R3)
+        insertCard(
+            Triple(LocalDate.of(2026, 11, 1), 10_000, 10_000),
+            Triple(LocalDate.of(2026, 11, 30), -1_000, 9_000),
+        )
+        // The month on screen never loads: the card's balance shows all the same.
+        val failing = AnalysisRepository(
+            flow { throw IllegalStateException("database is busy") },
+            emptyFlow(),
+            appScope,
+            Dispatchers.Default,
+            onError = {},
+            retryDelayMillis = { 60_000 },
+        )
+        val vm = ViewModelProvider.create(
+            store,
+            viewModelFactory {
+                initializer {
+                    HomeViewModel(
+                        TransactionRepository(db),
+                        CategoryRepository(db),
+                        failing,
+                        TipRepository(db.dismissedTipDao(), TestClock),
+                        HomeClock,
+                        Dispatchers.Default,
+                    )
+                }
+            },
+        )[HomeViewModel::class]
+        vm.state.test {
+            val state = awaitState { it.loaded && November in it.failedMonths && it.cardBalanceCents != null }
+            assertNull(state.summary)
+            assertEquals(9_000, state.cardBalanceCents)
+            assertEquals(LocalDate.of(2026, 11, 30), state.cardBalanceDate)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun aCardImportedLaterStillShowsItsMonth() = runTest {
+        import(R1, R2, R3)
+        insertCard(
+            Triple(LocalDate.of(2026, 11, 1), 10_000, 10_000),
+            Triple(LocalDate.of(2026, 12, 2), -1_000, 9_000),
+        )
+        viewModel().state.test {
+            val state = awaitState { it.loaded && it.summary != null }
+            // The pager reaches the card's month, even though the checking account stops in November.
+            assertEquals(YearMonth.of(2026, 12), state.lastMonth)
+            assertEquals(YearMonth.of(2026, 12), state.month)
+            assertTrue(state.pages.getValue(YearMonth.of(2026, 12)).hasMovements)
+            assertNull(state.pages.getValue(YearMonth.of(2026, 12)).pace)
             cancelAndIgnoreRemainingEvents()
         }
     }

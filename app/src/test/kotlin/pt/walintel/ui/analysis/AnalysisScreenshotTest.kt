@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
@@ -74,6 +75,24 @@ class AnalysisScreenshotTest {
     @Test
     fun endLight() = capture(sampleAnalysisState(), ThemeMode.LIGHT, "analysis_end_light") { scrollToEnd() }
 
+    /** «Saldo ao longo do tempo» with both accounts: the choice, the checking account first. */
+    @Test
+    fun balanceAccountsDark() = capture(twoAccountsAnalysisState(), ThemeMode.DARK, "analysis_balance_accounts_dark") { scrollToEnd() }
+
+    @Test
+    fun balanceCardLight() = capture(twoAccountsAnalysisState(), ThemeMode.LIGHT, "analysis_balance_card_light") {
+        scrollToEnd()
+        compose.onNodeWithText("Cartão refeição").performClick()
+    }
+
+    /** The card's balance without the statement from the card's start: the note instead. */
+    @Test
+    fun balanceCardIncompleteDark() =
+        capture(twoAccountsAnalysisState(valid = false), ThemeMode.DARK, "analysis_balance_card_incomplete_dark") {
+            scrollToEnd()
+            compose.onNodeWithText("Cartão refeição").performClick()
+        }
+
     @Test
     fun failedDark() = capture(sampleAnalysisState().copy(analysis = null, failed = true), ThemeMode.DARK, "analysis_failed_dark")
 
@@ -89,6 +108,19 @@ class AnalysisScreenshotTest {
     @Test
     fun earlierMonthOffersItsRecapDark() =
         capture(sampleAnalysisState().copy(lastMonth = YearMonth.of(2026, 12)), ThemeMode.DARK, "analysis_earlier_month_dark")
+
+    /** «Acertos» with its three texts: someone owes, someone is even, the user owes. */
+    @Test
+    fun settleDark() = capture(peopleAnalysisState(), ThemeMode.DARK, "analysis_settle_dark") { showSettle() }
+
+    @Test
+    fun settleLight() = capture(peopleAnalysisState(), ThemeMode.LIGHT, "analysis_settle_light") { showSettle() }
+
+    /** «Acertos» in the middle of the screen, as after scrolling to it. */
+    private fun showSettle() {
+        compose.onNodeWithText("Por dia da semana").performScrollTo()
+        compose.onRoot().performTouchInput { swipeUp(startY = height * 0.6f, endY = height * 0.35f) }
+    }
 
     private fun scrollToEnd() {
         compose.onRoot().performTouchInput {

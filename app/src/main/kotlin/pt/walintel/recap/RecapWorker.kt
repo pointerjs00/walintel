@@ -14,6 +14,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import pt.walintel.analysis.toMovement
+import pt.walintel.analysis.toMovements
+import pt.walintel.core.analysis.lastCoveredDate
 import pt.walintel.core.analysis.monthRecap
 import pt.walintel.data.CategoryRepository
 import pt.walintel.data.SettingsRepository
@@ -68,7 +70,9 @@ class RecapWorker @AssistedInject constructor(
         val all = transactions.observeAll().first()
         if (all.isEmpty()) return
         val byId = categories.observeAll(includeArchived = true).first().associateBy { it.id }
-        val recap = monthRecap(all.map { it.toMovement(byId) }, month, all.maxOf { it.bookingDate })
+        val coverage = all.map { it.toMovement(byId) }
+        // Up to date as far as the checking account is: a later card import does not close the month.
+        val recap = monthRecap(all.toMovements(byId), month, lastCoveredDate(coverage), coverage)
         // Nothing dated that month, and not for lack of an import: there is nothing to sum up.
         if (!recap.needsImport && all.none { YearMonth.from(it.bookingDate) == month }) return
 

@@ -17,12 +17,17 @@ import androidx.room.TypeConverters
         RefundLinkEntity::class,
         RecurringStateEntity::class,
         DismissedTipEntity::class,
+        PersonEntity::class,
+        PersonRuleEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
     // 1 → 2 only adds tables (budgets, refund_links, recurring_states, dismissed_tips): nothing in
     // the version 1 tables changes. Tested from the exported 1.json in MigrationTest.
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    // 2 → 3 adds people and person_rules, and columns with defaults: every movement and import
+    // becomes CHECKING, with no person; categories get a null key. The new foreign key makes Room
+    // rebuild `transactions` (rows and ids copied). Tested from the exported 2.json in MigrationTest.
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 @TypeConverters(Converters::class)
 abstract class WalIntelDatabase : RoomDatabase() {
@@ -34,6 +39,8 @@ abstract class WalIntelDatabase : RoomDatabase() {
     abstract fun refundLinkDao(): RefundLinkDao
     abstract fun recurringStateDao(): RecurringStateDao
     abstract fun dismissedTipDao(): DismissedTipDao
+    abstract fun personDao(): PersonDao
+    abstract fun personRuleDao(): PersonRuleDao
 
     companion object {
         const val NAME = "walintel.db"

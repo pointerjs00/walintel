@@ -109,5 +109,6 @@ fun suggestRule(parsed: ParsedDescription): RuleSuggestion? = when (parsed.kind)
         RuleSuggestion(parsed.merchant, RuleField.MERCHANT)
     TransactionKind.TRANSFER_IN, TransactionKind.TRANSFER_OUT ->
         parsed.counterparty?.let { RuleSuggestion(normalize(it), RuleField.COUNTERPARTY) }
-    TransactionKind.SALARY, TransactionKind.WITHDRAWAL, TransactionKind.FEE -> null
+    TransactionKind.SALARY, TransactionKind.WITHDRAWAL, TransactionKind.FEE,
+    TransactionKind.MEAL_CARD_LOAD -> null
 }

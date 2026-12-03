@@ -30,7 +30,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import pt.walintel.categorizing.RuleLearner
 import pt.walintel.core.analysis.BettingBalance
+import pt.walintel.core.analysis.PersonBalance
 import pt.walintel.core.analysis.RecurringState
+import pt.walintel.core.statement.Account
 import pt.walintel.core.statement.TransactionKind
 import pt.walintel.core.summary.SummaryItem
 import pt.walintel.core.summary.summarizeMonth
@@ -40,6 +42,7 @@ import pt.walintel.core.tips.TipThresholds
 import pt.walintel.data.BudgetRepository
 import pt.walintel.data.CategoryRepository
 import pt.walintel.data.RecurringRepository
+import pt.walintel.data.PersonRepository
 import pt.walintel.data.RefundRepository
 import pt.walintel.data.RuleRepository
 import pt.walintel.data.SettingsRepository
@@ -47,6 +50,8 @@ import pt.walintel.data.TestClock
 import pt.walintel.data.TestDatabase
 import pt.walintel.data.TipRepository
 import pt.walintel.data.TransactionRepository
+import pt.walintel.data.db.PersonEntity
+import pt.walintel.data.db.TransactionEntity
 import pt.walintel.data.db.WalIntelDatabase
 import pt.walintel.data.testSeeder
 import pt.walintel.data.testTransaction
@@ -56,6 +61,7 @@ import java.time.YearMonth
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -114,6 +120,7 @@ class AnalysisRepositoryTest {
             CategoryRepository(db),
             budgets,
             refunds,
+            PersonRepository(db, RuleLearner(db, rules)),
             recurring,
             tips,
             settings,
@@ -302,8 +309,8 @@ class AnalysisRepositoryTest {
         val nov = repo.analysis(november).first()
         assertEquals(6, nov.history.size)
         assertEquals(november, nov.history.last().month)
-        assertEquals(LocalDate.of(2026, 10, 2), nov.balances.first().first)
-        assertEquals(LocalDate.of(2026, 11, 12), nov.balances.last().first)
+        assertEquals(LocalDate.of(2026, 10, 2), nov.balances.getValue(Account.CHECKING).first().first)
+        assertEquals(LocalDate.of(2026, 11, 12), nov.balances.getValue(Account.CHECKING).last().first)
         assertEquals("M:MERCADO", nov.merchants.first().key)
         assertEquals(14_000, nov.merchants.first().totalCents)
         assertEquals(16_299, nov.dailySpend.values.sum())
@@ -315,6 +322,178 @@ class AnalysisRepositoryTest {
         db.openHelper.writableDatabase.execSQL("DELETE FROM transactions")
         assertNull(repo.observeLatestMonth().first())
         assertNull(repo.analysis(november).first().lastDay)
+    }
+
+    /** [transactions] (numbered from 1) with the seeded categories, nothing else stored. */
+    private suspend fun inputsOf(
+        vararg transactions: TransactionEntity,
+        people: List<PersonEntity> = emptyList(),
+        budgets: Map<Long, Long> = emptyMap(),
+    ) = AnalysisInputs(
+        transactions = transactions.mapIndexed { i, t -> t.copy(id = i + 1L) },
+        categories = CategoryRepository(db).observeAll(includeArchived = true).first(),
+        budgets = budgets,
+        links = emptyMap(),
+        recurringStates = emptyMap(),
+        dismissed = emptySet(),
+        thresholds = TipThresholds(),
+        people = people,
+    )
+
+    private val mae = PersonEntity(id = 7, name = "Mãe")
+    private val ines = PersonEntity(id = 8, name = "INÊS EXEMPLO")
+
+    /**
+     * November: groceries of 50 € (30 € of it the Mãe's), of 40 € (all the Mãe's) and of 10 €;
+     * the Mãe pays 45 €.
+     */
+    private fun sharedNovember(): Array<TransactionEntity> {
+        fun day(d: Int) = LocalDate.of(2026, 11, d)
+        return arrayOf(
+            testTransaction("COMPRA MERCADO", -5_000, day(3), merchant = "MERCADO", categoryId = groceries)
+                .copy(personId = mae.id, personShareCents = 3_000),
+            testTransaction("COMPRA MERCADO", -4_000, day(4), merchant = "MERCADO", categoryId = groceries)
+                .copy(personId = mae.id),
+            testTransaction("COMPRA MERCADO", -1_000, day(5), merchant = "MERCADO", categoryId = groceries),
+            testTransaction("TRF IPS/R1-MAE", 4_500, day(6), merchant = "MAE", counterparty = "MAE")
+                .copy(kind = TransactionKind.TRANSFER_IN, personId = mae.id),
+        )
+    }
+
+    @Test
+    fun summaryCountsOnlyOwnShare() = runTest {
+        val a = computeAnalysis(november, inputsOf(*sharedNovember(), people = listOf(mae), budgets = mapOf(groceries to 10_000)))
+        // 20 € of the first purchase and the 10 € one; the Mãe's payment is nobody's income.
+        assertEquals(3_000, a.summary.outCents)
+        assertEquals(0, a.summary.inCents)
+        assertEquals(3_000, a.summary.expenses.single { it.categoryId == groceries }.totalCents)
+        assertEquals(listOf(BudgetProgress(groceries, 3_000, 10_000)), a.budgets)
+        assertEquals(3_000, a.dailyCumulative.last())
+        assertEquals(3_000, a.dailySpend.values.sum())
+        assertEquals(3_000, a.merchants.single().totalCents)
+        assertEquals(2, a.merchants.single().visits)
+        // The purchase that is all the Mãe's is in none of them.
+        assertNull(a.dailySpend[LocalDate.of(2026, 11, 4)])
+        assertEquals(RefundsSummary(receivedCents = 0, toLinkCount = 0), a.refunds)
+    }
+
+    @Test
+    fun aMonthStartingWithSomeoneElsesPurchasesIsStillComparable() = runTest {
+        val inputs = inputsOf(
+            // October starts with a purchase wholly the Mãe's; the user's own only on the 25th.
+            testTransaction("COMPRA MERCADO", -2_000, LocalDate.of(2026, 10, 1), merchant = "MERCADO", categoryId = groceries)
+                .copy(personId = mae.id),
+            testTransaction("COMPRA MERCADO", -1_000, LocalDate.of(2026, 10, 25), merchant = "MERCADO", categoryId = groceries),
+            testTransaction("COMPRA MERCADO", -500, LocalDate.of(2026, 11, 3), merchant = "MERCADO", categoryId = groceries),
+            // December so far: only a purchase wholly the Mãe's. It has data all the same.
+            testTransaction("COMPRA MERCADO", -700, LocalDate.of(2026, 12, 2), merchant = "MERCADO", categoryId = groceries)
+                .copy(personId = mae.id),
+            people = listOf(mae),
+        )
+        val nov = computeAnalysis(november, inputs)
+        assertTrue(nov.previousComparable)
+        assertEquals(mapOf(groceries to 1_000L), nov.averages)
+        assertNotNull(nov.previousDailyCumulative)
+        assertEquals(500, nov.summary.outCents)
+
+        val dec = computeAnalysis(YearMonth.of(2026, 12), inputs)
+        assertEquals(LocalDate.of(2026, 12, 2), dec.lastDay)
+        assertEquals(0, dec.summary.outCents)
+    }
+
+    @Test
+    fun aCardOnlyImportDoesNotCompleteTheCheckingMonth() = runTest {
+        fun card(description: String, amount: Long, date: LocalDate) =
+            testTransaction(description, amount, date, merchant = "RESTAURANTE FICTICIO").copy(account = Account.MEAL_CARD)
+        val inputs = inputsOf(
+            testTransaction("COMPRA MERCADO", -1_000, LocalDate.of(2026, 10, 1), merchant = "MERCADO", categoryId = groceries),
+            testTransaction("COMPRA MERCADO", -1_000, LocalDate.of(2026, 10, 31), merchant = "MERCADO", categoryId = groceries),
+            // Checking stops on 15 November.
+            testTransaction("COMPRA MERCADO", -500, LocalDate.of(2026, 11, 3), merchant = "MERCADO", categoryId = groceries),
+            testTransaction("COMPRA MERCADO", -500, LocalDate.of(2026, 11, 15), merchant = "MERCADO", categoryId = groceries),
+            // The card was imported on 2 December.
+            card("RESTAURANTE A", -800, LocalDate.of(2026, 11, 29)),
+            card("RESTAURANTE B", -800, LocalDate.of(2026, 12, 2)),
+        )
+        val nov = computeAnalysis(november, inputs)
+        // November still waits for the checking account's import.
+        assertTrue(nov.recap.needsImport)
+        assertEquals(15, nov.pace!!.day)
+        // The card's movements are still November's data.
+        assertEquals(LocalDate.of(2026, 11, 29), nov.lastDay)
+
+        val dec = computeAnalysis(YearMonth.of(2026, 12), inputs)
+        // December has data (Início shows it), but no pace or tips of its own yet.
+        assertEquals(LocalDate.of(2026, 12, 2), dec.lastDay)
+        assertNull(dec.pace)
+        assertTrue(dec.tips.isEmpty())
+    }
+
+    @Test
+    fun peopleHaveTheirBalancesOverTheWholeHistory() = runTest {
+        val a = computeAnalysis(november, inputsOf(*sharedNovember(), people = listOf(ines, mae)))
+        assertEquals(listOf(PersonBalance(mae.id, 7_000, 4_500), PersonBalance(ines.id, 0, 0)), a.people)
+        // Any month: the balances are of the whole history.
+        assertEquals(a.people, computeAnalysis(october, inputsOf(*sharedNovember(), people = listOf(ines, mae))).people)
+    }
+
+    @Test
+    fun balancesPerAccountNeverMixed() = runTest {
+        fun day(d: Int) = LocalDate.of(2026, 11, d)
+        val checking = arrayOf(
+            testTransaction("COMPRA A", -1_000, day(2)).copy(balanceAfterCents = 99_000),
+            testTransaction("COMPRA B", -1_000, day(10)).copy(balanceAfterCents = 98_000),
+        )
+        val card = arrayOf(
+            testTransaction("CARREGAMENTO", 10_000, day(1)).copy(
+                account = Account.MEAL_CARD,
+                kind = TransactionKind.MEAL_CARD_LOAD,
+                balanceAfterCents = 10_000,
+            ),
+            // All the Mãe's: out of the analysis, but still in the card's balance.
+            testTransaction("RESTAURANTE", -700, day(5)).copy(account = Account.MEAL_CARD, balanceAfterCents = 9_300, personId = mae.id),
+        )
+        val a = computeAnalysis(november, inputsOf(*checking, *card, people = listOf(mae)))
+        val checkingBalances = a.balances.getValue(Account.CHECKING)
+        assertEquals(day(2) to 99_000L, checkingBalances.first())
+        assertEquals(day(10) to 98_000L, checkingBalances.last())
+        assertTrue(checkingBalances.all { it.second == 99_000L || it.second == 98_000L })
+        val cardBalances = a.balances.getValue(Account.MEAL_CARD)
+        assertEquals(day(1) to 10_000L, cardBalances.first())
+        assertEquals(day(5) to 9_300L, cardBalances.last())
+        assertTrue(cardBalances.all { it.second == 10_000L || it.second == 9_300L })
+        assertTrue(a.cardBalanceValid)
+
+        // A purchase before any load: the card's statement does not go back to its start.
+        val early = testTransaction("COMPRA C", -500, LocalDate.of(2026, 10, 30)).copy(account = Account.MEAL_CARD)
+        assertFalse(computeAnalysis(november, inputsOf(early, *checking, *card)).cardBalanceValid)
+        // Without card movements there is nothing wrong with the card.
+        val checkingOnly = computeAnalysis(november, inputsOf(*checking))
+        assertTrue(checkingOnly.cardBalanceValid)
+        assertEquals(setOf(Account.CHECKING), checkingOnly.balances.keys)
+    }
+
+    @Test
+    fun toLinkSkipsPersonCreditsAndLoads() = runTest {
+        fun day(d: Int) = LocalDate.of(2026, 11, d)
+        val maeId = db.personDao().insert(PersonEntity(name = "Mãe"))
+        val ids = db.transactionDao().insertAll(
+            listOf(
+                testTransaction("MB CREDIT VOUCHER 1234567/00", 6_490, day(15), merchant = "MB CREDIT VOUCHER")
+                    .copy(kind = TransactionKind.OTHER),
+                testTransaction("TRF IPS/R3-MAE", 2_500, day(16), merchant = "MAE", counterparty = "MAE")
+                    .copy(kind = TransactionKind.TRANSFER_IN, personId = maeId),
+                testTransaction("CARREGAMENTO", 15_000, day(17), merchant = "CARREGAMENTO")
+                    .copy(kind = TransactionKind.MEAL_CARD_LOAD, account = Account.MEAL_CARD),
+            ),
+        )
+        val voucher = ids[0]
+
+        val analysis = repo.analysis(november).first { a -> a.people.isNotEmpty() }
+        assertEquals(2, analysis.refunds.toLinkCount)
+
+        val listed = transactions.observe(toLinkFilter(november)).first().map { it.transaction.id }
+        assertEquals(setOf(nov10Credit, voucher), listed.toSet())
     }
 
     @Test

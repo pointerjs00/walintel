@@ -86,6 +86,7 @@ import pt.walintel.ui.components.AmountText
 import pt.walintel.ui.components.BudgetBar
 import pt.walintel.ui.components.CategoryAvatar
 import pt.walintel.ui.components.EmptyState
+import pt.walintel.ui.components.MEAL_CARD_SYMBOL
 import pt.walintel.ui.components.PrimaryButton
 import pt.walintel.ui.components.SectionCard
 import pt.walintel.ui.components.Symbol
@@ -373,14 +374,26 @@ private fun ColumnScope.MonthPager(
         modifier = Modifier.padding(top = top),
     )
     banner()
-    // The account's balance and what is left to classify are not the month's: they stay put
+    // The accounts' balances and what is left to classify are not the month's: they stay put
     // while the months page by.
     Column(
         Modifier.padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        val card = state.cardBalanceCents?.let { cents -> state.cardBalanceDate?.let { cents to it } }
         if (state.balanceCents != null && state.balanceDate != null) {
-            Balance(state.balanceCents, formatShortDay(state.balanceDate, state.today), Modifier.entrance(0))
+            Balance(
+                cents = state.balanceCents,
+                // With the card too, each balance says its account.
+                label = stringResource(
+                    if (card == null) R.string.home_balance else R.string.home_balance_checking,
+                    formatShortDay(state.balanceDate, state.today),
+                ),
+                modifier = Modifier.entrance(0),
+            )
+        }
+        if (card != null) {
+            CardBalance(card.first, formatShortDay(card.second, state.today), Modifier.entrance(0))
         }
         if (state.uncategorizedCount > 0) {
             UncategorizedChip(
@@ -468,14 +481,33 @@ private fun MonthContent(
 }
 
 @Composable
-private fun Balance(cents: Long, day: String, modifier: Modifier) {
+private fun Balance(cents: Long, label: String, modifier: Modifier) {
     Column(modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
-            stringResource(R.string.home_balance, day),
+            label,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         AmountText(cents, MaterialTheme.typography.displayMedium)
+    }
+}
+
+/** The meal card's balance: a second, smaller line under the checking account's. */
+@Composable
+private fun CardBalance(cents: Long, day: String, modifier: Modifier) {
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 4.dp).semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Symbol(MEAL_CARD_SYMBOL, tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 20.dp)
+        Text(
+            stringResource(R.string.home_balance_meal_card, day),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        AmountText(cents, MaterialTheme.typography.titleLarge)
     }
 }
 

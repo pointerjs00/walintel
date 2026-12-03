@@ -80,6 +80,7 @@ import pt.walintel.ui.components.CategoryAvatar
 import pt.walintel.ui.components.PrimaryButton
 import pt.walintel.ui.components.Symbol
 import pt.walintel.ui.components.entrance
+import pt.walintel.ui.components.label
 import pt.walintel.ui.theme.WalTheme
 import pt.walintel.ui.theme.tabular
 import kotlin.math.roundToInt
@@ -186,7 +187,15 @@ private fun DoneContent(result: ImportResult, budgets: List<BudgetLine>, onClass
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(Modifier.entrance(0), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CategoryAvatar(icon = "task_alt", color = colors.income, size = 56.dp)
+            // Beside the avatar, so the sheet is no taller than with one account.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                CategoryAvatar(icon = "task_alt", color = colors.income, size = 56.dp)
+                Text(
+                    stringResource(result.account.label),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = muted,
+                )
+            }
             CountText(
                 text = R.plurals.import_added,
                 count = result.added,
@@ -356,7 +365,7 @@ private fun FailedContent(error: ImportError?, onPickAnother: () -> Unit) {
 /** The message for [this] error; null is an unexpected failure. */
 private fun ImportError?.message(): Int = when (this) {
     null -> R.string.import_error_unexpected
-    ImportError.NOT_XLSX -> R.string.import_error_not_xlsx
+    ImportError.NOT_SPREADSHEET -> R.string.import_error_not_spreadsheet
     ImportError.UNKNOWN_FORMAT -> R.string.import_error_unknown_format
     ImportError.EMPTY -> R.string.import_error_empty
     ImportError.NOTHING_READABLE -> R.string.import_error_nothing_readable
