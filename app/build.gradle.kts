@@ -31,8 +31,8 @@ android {
         applicationId = "pt.walintel"
         minSdk = 28
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.3.0"
+        versionCode = 6
+        versionName = "0.4.0"
     }
 
     signingConfigs {
@@ -186,6 +186,9 @@ dependencies {
 
     implementation(libs.datastore.preferences)
     implementation(libs.core.splashscreen)
+    implementation(libs.biometric)
+    implementation(libs.biometric.compose)
+    implementation(libs.lifecycle.process)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)

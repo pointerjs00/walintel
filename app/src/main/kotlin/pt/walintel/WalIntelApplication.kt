@@ -3,6 +3,9 @@ package pt.walintel
 import android.app.Application
 import android.util.Log
 import androidx.hilt.work.HiltWorkerFactory
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.Configuration
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -10,10 +13,12 @@ import kotlinx.coroutines.launch
 import pt.walintel.data.DatabaseSeeder
 import pt.walintel.di.ApplicationScope
 import pt.walintel.recap.RecapScheduler
+import pt.walintel.security.AppLock
 import javax.inject.Inject
 
 /**
- * Starts the app's background work: the first seeding and the month recap's daily check.
+ * Starts the app's background work (the first seeding and the month recap's daily check) and
+ * hands the process's foreground and background to the [AppLock].
  * WorkManager starts on demand with [workManagerConfiguration] (its default initializer is out of
  * the manifest), so Hilt builds the workers.
  */
@@ -24,6 +29,9 @@ class WalIntelApplication : Application(), Configuration.Provider {
     @Inject lateinit var recapScheduler: RecapScheduler
 
     @Inject lateinit var workerFactory: HiltWorkerFactory
+
+    /** Built at the first foreground, so a process started only for background work skips it. */
+    @Inject lateinit var appLock: dagger.Lazy<AppLock>
 
     @Inject @ApplicationScope
     lateinit var appScope: CoroutineScope
@@ -41,5 +49,13 @@ class WalIntelApplication : Application(), Configuration.Provider {
         super.onCreate()
         appScope.launch { seeder.seedIfEmpty() }
         appScope.launch { recapScheduler.sync() }
+        // The lock follows the process (not an activity), so a rotation never counts as leaving.
+        ProcessLifecycleOwner.get().lifecycle.addObserver(
+            object : DefaultLifecycleObserver {
+                override fun onStart(owner: LifecycleOwner) = appLock.get().onForeground()
+
+                override fun onStop(owner: LifecycleOwner) = appLock.get().onBackground()
+            },
+        )
     }
 }

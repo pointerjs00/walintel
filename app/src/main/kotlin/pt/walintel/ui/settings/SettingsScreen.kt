@@ -82,11 +82,12 @@ fun SettingsDestination(
             )
         },
         recapSwitch = { RecapSwitch() },
+        appLockSwitch = { AppLockSwitch() },
     )
 }
 
 /**
- * Definições: appearance, organization (categories and rules), tips (their thresholds, the
+ * Definições: appearance, privacy (the [appLockSwitch]), organization (categories and rules), tips (their thresholds, the
  * [recapSwitch] and bringing the dismissed ones back), data and about.
  */
 @Composable
@@ -104,6 +105,7 @@ fun SettingsScreen(
     checkingUpdates: Boolean = false,
     tipActions: TipSettingsActions = TipSettingsActions(),
     recapSwitch: @Composable () -> Unit = {},
+    appLockSwitch: @Composable () -> Unit = {},
 ) {
     Column(
         modifier
@@ -128,7 +130,10 @@ fun SettingsScreen(
                     )
                 }
             }
-            Group(stringResource(R.string.settings_organization), index = 1) {
+            Group(stringResource(R.string.settings_privacy), index = 1) {
+                appLockSwitch()
+            }
+            Group(stringResource(R.string.settings_organization), index = 2) {
                 SettingsRow(
                     icon = "category",
                     title = stringResource(R.string.categories_title),
@@ -145,14 +150,14 @@ fun SettingsScreen(
                     onClick = onOpenRules,
                 )
             }
-            Group(stringResource(R.string.analysis_tips), index = 2) {
+            Group(stringResource(R.string.analysis_tips), index = 3) {
                 TipThresholdRows(state, tipActions)
                 RowDivider()
                 recapSwitch()
                 RowDivider()
                 ResetTipsRow(state.dismissedTips, tipActions.onReset)
             }
-            Group(stringResource(R.string.settings_data), index = 3) {
+            Group(stringResource(R.string.settings_data), index = 4) {
                 SettingsRow(
                     icon = "history",
                     title = stringResource(R.string.settings_imports),
@@ -161,7 +166,7 @@ fun SettingsScreen(
                     onClick = onOpenImports,
                 )
             }
-            Group(stringResource(R.string.settings_about), index = 4) {
+            Group(stringResource(R.string.settings_about), index = 5) {
                 SettingsRow(icon = "info", title = stringResource(R.string.settings_version), detail = versionName)
                 RowDivider()
                 // The answer comes in the update dialog, drawn over the whole app.

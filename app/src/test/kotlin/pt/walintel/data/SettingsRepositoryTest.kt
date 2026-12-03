@@ -45,6 +45,14 @@ class SettingsRepositoryTest {
     }
 
     @Test
+    fun theAppLockIsOnByDefaultAndCanBeTurnedOff() = runTest {
+        val settings = repository()
+        assertTrue(settings.appLock.first())
+        settings.setAppLock(false)
+        assertFalse(settings.appLock.first())
+    }
+
+    @Test
     fun lightSurvivesANewDataStoreOnTheSameFile() {
         runTest { repository().setThemeMode(ThemeMode.LIGHT) }
         runTest { assertEquals(ThemeMode.LIGHT, repository().themeMode.first()) }

@@ -127,6 +127,13 @@ class SettingsRepository @Inject constructor(private val dataStore: DataStore<Pr
         dataStore.edit { if (month == null) it.remove(LAST_RECAP_MONTH) else it[LAST_RECAP_MONTH] = month.toString() }
     }
 
+    /** Whether the app asks for a fingerprint, face or PIN (see AppLock); on when unset. */
+    val appLock: Flow<Boolean> = prefs.map { it[APP_LOCK] ?: true }.distinctUntilChanged()
+
+    suspend fun setAppLock(enabled: Boolean) {
+        dataStore.edit { it[APP_LOCK] = enabled }
+    }
+
     /** Whether the notification permission was ever asked for (Android does not say). */
     val notificationsAsked: Flow<Boolean> = prefs.map { it[NOTIFICATIONS_ASKED] ?: false }.distinctUntilChanged()
 
@@ -162,5 +169,6 @@ class SettingsRepository @Inject constructor(private val dataStore: DataStore<Pr
         val RECAP_NOTIFICATIONS = booleanPreferencesKey("recap_notifications")
         val LAST_RECAP_MONTH = stringPreferencesKey("last_recap_month")
         val NOTIFICATIONS_ASKED = booleanPreferencesKey("notifications_asked")
+        val APP_LOCK = booleanPreferencesKey("app_lock")
     }
 }

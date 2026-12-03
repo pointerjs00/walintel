@@ -592,6 +592,12 @@
         <item quantity="one">%d dica dispensada</item>
         <item quantity="other">%d dicas dispensadas</item>
     </plurals>
+    <string name="lock_unlock">Desbloquear</string>
+    <string name="lock_prompt_title">Desbloquear o WalIntel</string>
+    <string name="settings_privacy">Privacidade</string>
+    <string name="settings_app_lock">Bloquear a app</string>
+    <string name="settings_app_lock_detail">Impressão digital, rosto ou PIN ao abrir e depois de 1 minuto fora</string>
+    <string name="settings_app_lock_unavailable">Define um bloqueio de ecrã no telemóvel para usar isto</string>
     <string name="settings_data">Dados</string>
     <string name="settings_imports">Importações</string>
     <plurals name="settings_imports_detail">

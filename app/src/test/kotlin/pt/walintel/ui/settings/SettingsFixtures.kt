@@ -100,6 +100,9 @@ internal fun staticSettingsScreens(
     onThemeMode: (ThemeMode) -> Unit = {},
     onCheckUpdates: () -> Unit = {},
     recapSwitch: @Composable () -> Unit = { RecapSwitchRow(checked = true, onCheckedChange = {}) },
+    appLockSwitch: @Composable () -> Unit = {
+        AppLockSwitchRow(checked = true, available = true, onTurnOn = {}, onRequestTurnOff = {})
+    },
 ) = SettingsScreens(
     settings = { padding, onBack, open ->
         SettingsScreen(
@@ -113,6 +116,7 @@ internal fun staticSettingsScreens(
             onOpenImports = { open(ImportsRoute) },
             onCheckUpdates = onCheckUpdates,
             recapSwitch = recapSwitch,
+            appLockSwitch = appLockSwitch,
         )
     },
     categories = { padding, onBack ->
