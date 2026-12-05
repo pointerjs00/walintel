@@ -12,7 +12,7 @@ import pt.walintel.core.wishlist.lowestOffer
 import pt.walintel.data.db.PurchaseLinkEntity
 import pt.walintel.data.db.TransactionEntity
 import pt.walintel.data.db.WalIntelDatabase
-import pt.walintel.ui.wishlist.toDto
+import pt.walintel.data.db.toDto
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant

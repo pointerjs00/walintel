@@ -191,10 +191,26 @@ class SettingsRepository @Inject constructor(private val dataStore: DataStore<Pr
         dataStore.edit { if (epochMillis == null) it.remove(WISHLIST_SYNCED_AT) else it[WISHLIST_SYNCED_AT] = epochMillis }
     }
 
+    /** Whether to remind about prices waiting for a phone read. On unless turned off. */
+    val wishlistPhoneReminder: Flow<Boolean> = prefs.map { it[WISHLIST_PHONE_REMINDER] ?: true }.distinctUntilChanged()
+
+    suspend fun setWishlistPhoneReminder(on: Boolean) {
+        dataStore.edit { it[WISHLIST_PHONE_REMINDER] = on }
+    }
+
+    /** Epoch millis of the last phone-read reminder shown, or null. */
+    val wishlistPhoneRemindedAt: Flow<Long?> = prefs.map { it[WISHLIST_PHONE_REMINDED_AT] }.distinctUntilChanged()
+
+    suspend fun setWishlistPhoneRemindedAt(at: Long) {
+        dataStore.edit { it[WISHLIST_PHONE_REMINDED_AT] = at }
+    }
+
     private companion object {
         val WISHLIST_URL = stringPreferencesKey("wishlist_url")
         val WISHLIST_TOKEN = stringPreferencesKey("wishlist_token")
         val WISHLIST_EVENT_CURSOR = longPreferencesKey("wishlist_event_cursor")
+        val WISHLIST_PHONE_REMINDER = booleanPreferencesKey("wishlist_phone_reminder")
+        val WISHLIST_PHONE_REMINDED_AT = longPreferencesKey("wishlist_phone_reminded_at")
         val WISHLIST_SYNCED_AT = longPreferencesKey("wishlist_synced_at")
         const val FIRST_RETRY_DELAY_MS = 500L
         const val MAX_RETRY_DELAY_MS = 30_000L

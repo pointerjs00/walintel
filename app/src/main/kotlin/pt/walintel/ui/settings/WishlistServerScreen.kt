@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -16,6 +17,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -53,6 +56,7 @@ object WishlistServerTags {
     const val TEST = "wishlist-server-test"
     const val PROGRESS = "wishlist-server-progress"
     const val DISCONNECT = "wishlist-server-disconnect"
+    const val REMINDER = "wishlist-server-reminder"
 }
 
 @Composable
@@ -77,6 +81,7 @@ fun WishlistServerDestination(
         onToken = viewModel::setToken,
         onTest = viewModel::test,
         onDisconnect = viewModel::disconnect,
+        onReminder = viewModel::setReminder,
         notificationsOff = notifications.off,
         onEnableNotifications = notifications.enable,
     )
@@ -96,6 +101,7 @@ fun WishlistServerScreen(
     onTest: () -> Unit,
     onDisconnect: () -> Unit,
     modifier: Modifier = Modifier,
+    onReminder: (Boolean) -> Unit = {},
     notificationsOff: Boolean = false,
     onEnableNotifications: () -> Unit = {},
 ) {
@@ -152,6 +158,7 @@ fun WishlistServerScreen(
             }
             state.status?.let { StatusLine(it) }
             if (state.configured && notificationsOff) NotificationsOffRow(onEnableNotifications)
+            if (state.configured) ReminderRow(state.reminder, onReminder)
             if (state.configured && state.health.isNotEmpty()) StoresCard(state.health)
             if (state.configured) {
                 TextButton(
@@ -162,6 +169,26 @@ fun WishlistServerScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ReminderRow(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .testTag(WishlistServerTags.REMINDER)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text(
+            stringResource(R.string.wishlist_server_phone_reminder),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

@@ -92,13 +92,14 @@ fun ProductDestination(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onOpenTransaction: (id: Long, month: YearMonth) -> Unit = { _, _ -> },
+    onUpdateOffer: (offerId: Long) -> Unit = {},
     viewModel: ProductViewModel = hiltViewModel<ProductViewModel, ProductViewModel.Factory>(
         creationCallback = { factory -> factory.create(route.productId) },
     ),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     KeepFreshEffect { viewModel.keepFresh() }
-    ProductScreen(state, contentPadding, viewModel.actions, onBack, onOpenTransaction)
+    ProductScreen(state, contentPadding, viewModel.actions, onBack, onOpenTransaction, onUpdateOffer)
 }
 
 /**
@@ -115,6 +116,7 @@ fun ProductScreen(
     actions: ProductActions,
     onBack: () -> Unit,
     onOpenTransaction: (id: Long, month: YearMonth) -> Unit = { _, _ -> },
+    onUpdateOffer: (offerId: Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val snackbar = remember { SnackbarHostState() }
@@ -130,7 +132,7 @@ fun ProductScreen(
                 if (state.loaded && state.name == null) {
                     EmptyState(icon = "favorite", title = stringResource(R.string.wishlist_product_not_found), text = "")
                 } else if (state.loaded) {
-                    ProductContent(state, actions, onOpenTransaction)
+                    ProductContent(state, actions, onOpenTransaction, onUpdateOffer)
                 }
             }
         }
@@ -139,7 +141,12 @@ fun ProductScreen(
 }
 
 @Composable
-private fun ProductContent(state: ProductUiState, actions: ProductActions, onOpenTransaction: (Long, YearMonth) -> Unit) {
+private fun ProductContent(
+    state: ProductUiState,
+    actions: ProductActions,
+    onOpenTransaction: (Long, YearMonth) -> Unit,
+    onUpdateOffer: (Long) -> Unit,
+) {
     val offline = state.problem != null
     val uri = LocalUriHandler.current
     var addingStore by rememberSaveable { mutableStateOf(false) }
@@ -209,6 +216,7 @@ private fun ProductContent(state: ProductUiState, actions: ProductActions, onOpe
                         editable = !offline,
                         onEditPrice = { pricing = row.id },
                         onOpen = { runCatching { uri.openUri(row.url) } },
+                        onUpdate = { onUpdateOffer(row.id) },
                     )
                 }
             }

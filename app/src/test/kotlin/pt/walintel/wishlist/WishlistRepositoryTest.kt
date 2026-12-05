@@ -15,6 +15,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import pt.walintel.core.wishlist.NewListRequest
+import pt.walintel.core.wishlist.PhoneReadRequest
 import pt.walintel.data.ServerConfig
 import pt.walintel.data.SettingsRepository
 import pt.walintel.data.TestClock
@@ -219,20 +220,34 @@ class WishlistRepositoryTest {
     @Test
     fun testConnectionChecksTheVersionThenTheToken() = runTest {
         val repo = repository()
-        server.enqueue(json(200, """{"version":"0.6.0","apiVersion":1}"""))
+        server.enqueue(json(200, """{"version":"0.6.0","apiVersion":2}"""))
         server.enqueue(json(200, wishlist()))
         assertEquals("0.6.0", repo.testConnection(config()).getOrThrow().version)
 
-        server.enqueue(json(200, """{"version":"0.6.0","apiVersion":1}"""))
+        server.enqueue(json(200, """{"version":"0.6.0","apiVersion":2}"""))
         server.enqueue(json(401, """{"error":"não autorizado"}"""))
         assertIs<ApiError.Unauthorized>(repo.testConnection(config()).exceptionOrNull())
 
-        server.enqueue(json(200, """{"version":"1.0.0","apiVersion":2}"""))
+        server.enqueue(json(200, """{"version":"1.0.0","apiVersion":3}"""))
         assertIs<ApiError.Incompatible>(repo.testConnection(config()).exceptionOrNull())
         assertEquals(5, server.requestCount)
     }
 
-    private val info = """{"version":"0.6.0","apiVersion":1}"""
+    @Test
+    fun checkServerAsksTheSavedServersVersion() = runTest {
+        val settings = settings()
+        val repo = repository(settings)
+        assertIs<ApiError.NotConfigured>(repo.checkServer().exceptionOrNull())
+        assertEquals(0, server.requestCount)
+
+        settings.setWishlistServer(config())
+        server.enqueue(json(200, """{"version":"0.7.0","apiVersion":2}"""))
+        assertEquals("0.7.0", repo.checkServer().getOrThrow().version)
+        server.enqueue(json(200, """{"version":"0.6.0","apiVersion":1}"""))
+        assertIs<ApiError.Incompatible>(repo.checkServer().exceptionOrNull())
+    }
+
+    private val info = """{"version":"0.6.0","apiVersion":2}"""
 
     @Test
     fun connectSavesAndSyncsOnlyWhenTheTestPasses() = runTest {
@@ -292,6 +307,22 @@ class WishlistRepositoryTest {
     }
 
     @Test
+    fun disconnectResetsTheWidgetToZero() = runTest {
+        val settings = settings()
+        settings.setWishlistServer(config())
+        val told = mutableListOf<Int>()
+        val repo = WishlistRepository(
+            WishlistApi(OkHttpClient.Builder().connectTimeout(2, TimeUnit.SECONDS).readTimeout(2, TimeUnit.SECONDS).build()),
+            db.wishlistDao(),
+            settings,
+            TestClock,
+            onPhoneDue = { told += it },
+        )
+        repo.disconnect()
+        assertEquals(listOf(0), told)
+    }
+
+    @Test
     fun disconnectForgetsTheServerTheCopyTheCursorAndTheSyncTime() = runTest {
         val settings = settings()
         settings.setWishlistServer(config())
@@ -310,5 +341,98 @@ class WishlistRepositoryTest {
         assertNull(state.problem)
         assertNull(settings.wishlistServer.first())
         assertNull(settings.wishlistEventCursor.first())
+    }
+
+    // ---------- phone reads ----------
+
+    private val day = 24 * 3_600_000L
+
+    private fun phoneProduct(id: Int, name: String, status: String = "WANT") =
+        """{"id":$id,"listId":1,"name":"$name","brand":null,"ean":null,"mpn":null,"imageUrl":null,"notes":null,"priority":0,
+        "targetPriceCents":null,"status":"$status","statusChangedAt":1,"createdAt":1,"discovery":"DONE"}"""
+
+    private fun phoneOffer(
+        id: Int, productId: Int, store: String, url: String, mode: String, lastSuccessAt: Long?,
+        state: String = "CONFIRMED", lastError: String? = null, price: Long = 4990,
+    ) = """{"id":$id,"productId":$productId,"url":"$url","store":"$store","priceCents":$price,
+        "previousPriceCents":null,"shippingCents":null,"currency":"EUR","available":true,"variant":null,
+        "state":"$state","source":"ORIGIN","mode":"$mode","lastReadAt":1,"lastSuccessAt":${lastSuccessAt ?: "null"},
+        "lastError":${lastError?.let { "\"$it\"" } ?: "null"}}"""
+
+    private suspend fun TestScope.phoneRepo(): WishlistRepository {
+        val settings = settings()
+        settings.setWishlistServer(config())
+        val repo = repository(settings)
+        val now = TestClock.millis()
+        // 10: PHONE, expired; 11: PHONE, fresh; 12: HTTP failing; 13: rejected; 14: HTTP fine
+        val offers = listOf(
+            phoneOffer(10, 1, "Zeta Loja", "https://www.lojaexemplo.pt/teclado-k1", "PHONE", now - 4 * day),
+            phoneOffer(11, 1, "Alfa Loja", "https://alfa.exemplo/k1", "PHONE", now - day),
+            phoneOffer(12, 2, "Alfa Loja", "https://alfa.exemplo/r2", "HTTP", now - 2 * day, lastError = "bloqueado"),
+            phoneOffer(13, 2, "Beta Loja", "https://beta.exemplo/r2", "PHONE", null, state = "REJECTED"),
+            phoneOffer(14, 2, "Beta Loja", "https://beta.exemplo/r3", "HTTP", now - day),
+        )
+        server.enqueue(
+            json(
+                200,
+                """{"lists":[{"id":1,"name":"Casa","icon":"home","color":3,"position":0}],
+                "products":[${phoneProduct(1, "Teclado Exemplo K1")},${phoneProduct(2, "Rato Exemplo R2")}],
+                "offers":[${offers.joinToString(",")}]}""",
+            ),
+        )
+        repo.sync()
+        return repo
+    }
+
+    @Test
+    fun phoneReadWritesTheReturnedOfferToTheCopy() = runTest {
+        val repo = phoneRepo()
+        val now = TestClock.millis()
+        server.enqueue(json(200, phoneOffer(10, 1, "Zeta Loja", "https://www.lojaexemplo.pt/teclado-k1", "PHONE", now, price = 3990)))
+        server.enqueue(json(500, """{"error":"x"}"""))
+        val result = repo.phoneRead(10, PhoneReadRequest("https://www.lojaexemplo.pt/teclado-k1", 3990))
+        assertTrue(result.isSuccess)
+        server.takeRequest()
+        assertEquals("/api/v1/offers/10/phone-read", server.takeRequest().path)
+        val copy = db.wishlistDao().offersOf(1).first { it.id == 10L }
+        assertEquals(3990L, copy.priceCents)
+        assertEquals(now, copy.lastSuccessAt)
+    }
+
+    @Test
+    fun observePhoneDueListsOnlyTheDueOnesByStoreThenProduct() = runTest {
+        val repo = phoneRepo()
+        val due = repo.observePhoneDue { TestClock.millis() }.first()
+        assertEquals(listOf(12L, 10L), due.map { it.offerId })
+        assertEquals(listOf("Alfa Loja", "Zeta Loja"), due.map { it.store })
+        assertEquals("Teclado Exemplo K1", due.last().productName)
+        assertEquals(1L, due.last().productId)
+        assertEquals("https://www.lojaexemplo.pt/teclado-k1", due.last().url)
+    }
+
+    @Test
+    fun phoneTargetsEmptyMeansAllDueAndSkipsRejectedOrMissing() = runTest {
+        val repo = phoneRepo()
+        assertEquals(listOf(12L, 10L), repo.phoneTargets(emptyList()).map { it.offerId })
+        assertEquals(listOf(11L), repo.phoneTargets(listOf(11, 13, 99)).map { it.offerId })
+    }
+
+    @Test
+    fun offerForUrlMatchesTheCanonicalUrlOfANonRejectedOffer() = runTest {
+        val repo = phoneRepo()
+        assertEquals(10L, repo.offerForUrl("https://www.lojaexemplo.pt/teclado-k1?utm_source=x")?.id)
+        assertNull(repo.offerForUrl("https://beta.exemplo/r2"))
+        assertNull(repo.offerForUrl("https://www.lojaexemplo.pt/outro"))
+    }
+
+    @Test
+    fun theSettingsForThePhoneReminder() = runTest {
+        val settings = settings()
+        assertTrue(settings.wishlistPhoneReminder.first())
+        settings.setWishlistPhoneReminder(false)
+        assertFalse(settings.wishlistPhoneReminder.first())
+        assertNull(settings.wishlistPhoneRemindedAt.first())
+        settings.setWishlistPhoneRemindedAt(123L)
+        assertEquals(123L, settings.wishlistPhoneRemindedAt.first())
     }
 }

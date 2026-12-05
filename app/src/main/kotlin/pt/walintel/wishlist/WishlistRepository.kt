@@ -1,5 +1,8 @@
 package pt.walintel.wishlist
 
+import android.content.Context
+import android.util.Log
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +17,7 @@ import pt.walintel.data.db.WishListEntity
 import pt.walintel.data.db.WishOfferEntity
 import pt.walintel.data.db.WishProductEntity
 import pt.walintel.data.db.WishlistDao
+import pt.walintel.data.db.toDto
 import pt.walintel.data.db.toEntity
 import java.time.Clock
 import javax.inject.Inject
@@ -32,17 +36,33 @@ data class WishlistState(
     val problem: ApiError?,
 )
 
+/** An offer waiting for a read on the phone. */
+data class PhoneDueOffer(val offerId: Long, val productId: Long, val productName: String, val store: String, val url: String)
+
+private val PHONE_ORDER = compareBy<PhoneDueOffer>({ it.store.lowercase() }, { it.productName.lowercase() }, { it.offerId })
+
 /**
  * The wishlist the server keeps, mirrored in Room. Reads come from the copy; every write goes to
  * the server and then re-syncs. A network failure never clears the copy.
  */
 @Singleton
-class WishlistRepository @Inject constructor(
+class WishlistRepository(
     private val api: WishlistApi,
     private val dao: WishlistDao,
     private val settings: SettingsRepository,
     private val clock: Clock,
+    /** Told how many offers are due, after a successful sync or phone read (the home-screen widget). */
+    private val onPhoneDue: (Int) -> Unit = {},
 ) {
+    @Inject
+    constructor(
+        api: WishlistApi,
+        dao: WishlistDao,
+        settings: SettingsRepository,
+        clock: Clock,
+        @ApplicationContext context: Context,
+    ) : this(api, dao, settings, clock, { PhoneReadWidget.update(context, it) })
+
     private val problem = MutableStateFlow<ApiError?>(null)
     private val syncLock = Mutex()
     private val polling = SyncPolling(clock::millis)
@@ -82,6 +102,7 @@ class WishlistRepository @Inject constructor(
                 dao.replaceAll(dto.lists.map { it.toEntity() }, dto.products.map { it.toEntity() }, dto.offers.map { it.toEntity() })
                 settings.setWishlistSyncedAt(clock.millis())
                 problem.value = null
+                updateWidget()
                 Result.success(Unit)
             } catch (e: CancellationException) {
                 throw e
@@ -91,6 +112,12 @@ class WishlistRepository @Inject constructor(
             }
         }
     }
+
+    /**
+     * `/info` of the saved server: whether it is there and speaks this app's API version. Fails with
+     * [ApiError.NotConfigured] when none is set up, [ApiError.Incompatible] for another version.
+     */
+    suspend fun checkServer(): Result<InfoDto> = read { api.info(it) }
 
     /** `/info` (version) then `/wishlist` (the code). Touches neither the copy nor the settings. */
     suspend fun testConnection(config: ServerConfig): Result<InfoDto> = try {
@@ -127,6 +154,12 @@ class WishlistRepository @Inject constructor(
             settings.setWishlistServer(null)
             clearCopy()
             problem.value = null
+        }
+        // The widget has nothing left to count.
+        try {
+            onPhoneDue(0)
+        } catch (e: Exception) {
+            Log.e("WalIntel", "Widget update failed", e)
         }
     }
 
@@ -169,6 +202,31 @@ class WishlistRepository @Inject constructor(
 
     suspend fun manualPrice(offerId: Long, priceCents: Long): Result<OfferDto> =
         write { api.manualPrice(it, offerId, priceCents) }
+
+    /**
+     * Sends a read made on the phone. The returned offer goes into the copy at once; a follow-up
+     * sync (and a short polling) brings the rest.
+     */
+    suspend fun phoneRead(offerId: Long, request: PhoneReadRequest): Result<OfferDto> =
+        write {
+            api.phoneRead(it, offerId, request).also { offer -> dao.upsertOffer(offer.toEntity()) }
+        }.also {
+            if (it.isSuccess) {
+                polling.kick()
+                updateWidget()
+            }
+        }
+
+    /** The widget shows how many offers are due; a failure there never fails the call. */
+    private suspend fun updateWidget() {
+        try {
+            onPhoneDue(phoneTargets(emptyList()).size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("WalIntel", "Widget update failed", e)
+        }
+    }
 
     /** 202: the server reads the stores afterwards, so the screens re-sync for a while ([keepFresh]). */
     suspend fun refresh(productId: Long): Result<Unit> = write { api.refresh(it, productId) }.also { if (it.isSuccess) polling.kick() }
@@ -216,6 +274,46 @@ class WishlistRepository @Inject constructor(
      * cancelled (the screen stopped or left).
      */
     suspend fun keepFresh(running: () -> Boolean) = polling.run(running) { sync() }
+
+    // ---------- reads on the phone ----------
+
+    /** Offers waiting for a phone read ([phoneReadDue]), by store and then product name. */
+    fun observePhoneDue(now: () -> Long = System::currentTimeMillis): Flow<List<PhoneDueOffer>> =
+        combine(dao.observeProducts(), dao.observeOffers()) { products, offers ->
+            dueOffers(products, offers, now())
+        }
+
+    /** The asked offers that exist and are not rejected; an empty [offerIds] means every one due now. */
+    suspend fun phoneTargets(offerIds: List<Long>): List<PhoneDueOffer> {
+        val products = dao.observeProducts().first()
+        val offers = dao.observeOffers().first()
+        if (offerIds.isEmpty()) return dueOffers(products, offers, clock.millis())
+        val byId = products.associateBy { it.id }
+        return offers
+            .filter { it.id in offerIds && it.state != OfferState.REJECTED }
+            .mapNotNull { offer -> byId[offer.productId]?.let { offer.toPhoneDue(it) } }
+            .sortedWith(PHONE_ORDER)
+    }
+
+    /** The non-rejected offer whose [canonicalOfferUrl] equals that of [url], or null. */
+    suspend fun offerForUrl(url: String): WishOfferEntity? {
+        val wanted = canonicalOfferUrl(url)
+        return dao.observeOffers().first()
+            .firstOrNull { it.state != OfferState.REJECTED && canonicalOfferUrl(it.url) == wanted }
+    }
+
+    private fun dueOffers(products: List<WishProductEntity>, offers: List<WishOfferEntity>, now: Long): List<PhoneDueOffer> {
+        val byId = products.associateBy { it.id }
+        return offers
+            .mapNotNull { offer ->
+                val product = byId[offer.productId] ?: return@mapNotNull null
+                if (phoneReadDue(offer.toDto(), product.toDto(), now)) offer.toPhoneDue(product) else null
+            }
+            .sortedWith(PHONE_ORDER)
+    }
+
+    private fun WishOfferEntity.toPhoneDue(product: WishProductEntity) =
+        PhoneDueOffer(id, product.id, product.name, store, url)
 
     /** The write's own result is returned even if the follow-up sync fails (that sets the problem). */
     private suspend fun <T> write(call: suspend (ServerConfig) -> T): Result<T> {

@@ -65,6 +65,30 @@ class WishlistNotifier @Inject constructor(@param:ApplicationContext private val
         return true
     }
 
+    /**
+     * Reminds that [count] prices wait for a read on the phone; tapping opens «Atualizar preços».
+     * One fixed id, so a new reminder replaces the previous. False when [count] is not positive.
+     */
+    fun notifyPhoneDue(count: Int): Boolean {
+        if (count < 1) return false
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, context.getString(R.string.wishlist_channel), NotificationManager.IMPORTANCE_DEFAULT),
+        )
+        manager.notify(
+            TAG,
+            PHONE_DUE_ID,
+            NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(context.resources.getQuantityString(R.plurals.wishlist_phone_due, count, count))
+                .setContentText(context.getString(R.string.wishlist_phone_due_text))
+                .setContentIntent(phoneReadPendingIntent(context, PHONE_DUE_ID))
+                .setAutoCancel(true)
+                .build(),
+        )
+        return true
+    }
+
     private fun text(event: EventDto, name: String?, zone: ZoneId): String? {
         val store = event.store
         val price = event.priceCents
@@ -102,6 +126,9 @@ class WishlistNotifier @Inject constructor(@param:ApplicationContext private val
     }
 
     companion object {
+        /** The reminder's notification id: fixed, so each replaces the last (event ids are positive). */
+        const val PHONE_DUE_ID = -7
+
         const val CHANNEL_ID = "wishlist"
 
         /** Tags the notices, so their ids never collide with other notifications (the recap's). */
@@ -112,5 +139,16 @@ class WishlistNotifier @Inject constructor(@param:ApplicationContext private val
 
         /** Boolean: open the wishlist server's settings (a failing store). */
         const val EXTRA_OPEN_SERVER = "wishlist_open_server"
+
+        /** Boolean: open «Atualizar preços» for every offer due (prices to confirm). */
+        const val EXTRA_PHONE_READ = "wishlist_phone_read"
     }
 }
+
+/** Opens «Atualizar preços» for every offer due. */
+internal fun phoneReadPendingIntent(context: Context, requestCode: Int): PendingIntent = PendingIntent.getActivity(
+    context,
+    requestCode,
+    Intent(context, MainActivity::class.java).putExtra(WishlistNotifier.EXTRA_PHONE_READ, true),
+    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+)

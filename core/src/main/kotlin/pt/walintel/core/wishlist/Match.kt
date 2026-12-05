@@ -28,11 +28,14 @@ const val FRESH_MS: Long = 24L * 60 * 60 * 1000
 
 /**
  * Whether [offer]'s price can be trusted at [now] (epoch millis): no read error, or the last good
- * read is at most 24 h old. A manual offer (typed by the user) is always fresh.
+ * read is at most 24 h old. A manual offer (typed by the user) is always fresh; a phone read
+ * stays fresh for [PHONE_FRESH_MS] after its last good read.
  */
-fun isFresh(offer: OfferDto, now: Long): Boolean =
-    offer.mode == ReadMode.MANUAL || offer.lastError == null ||
-        (offer.lastSuccessAt != null && now - offer.lastSuccessAt!! <= FRESH_MS)
+fun isFresh(offer: OfferDto, now: Long): Boolean = when {
+    offer.mode == ReadMode.MANUAL -> true
+    offer.mode == ReadMode.PHONE -> offer.lastSuccessAt != null && now - offer.lastSuccessAt!! <= PHONE_FRESH_MS
+    else -> offer.lastError == null || (offer.lastSuccessAt != null && now - offer.lastSuccessAt!! <= FRESH_MS)
+}
 
 /**
  * The cheapest confirmed offer at [now]: with a price, not sold out and fresh (see [isFresh]).

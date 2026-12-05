@@ -31,6 +31,11 @@ sealed interface AddOfferResult {
     data object DifferentProduct : AddOfferResult
 }
 
+sealed interface PhoneReadResult {
+    data class Recorded(val offer: OfferDto) : PhoneReadResult
+    data object DifferentProduct : PhoneReadResult
+}
+
 /**
  * Adiciona produtos, descobre a mesma coisa noutras lojas, actualiza preços e regista eventos.
  * As chamadas ao [store] são bloqueantes e correm em [io].
@@ -248,7 +253,8 @@ class WishlistService(
     suspend fun refreshProduct(id: Long) {
         val offers = db {
             store.snapshot().offers.filter {
-                it.productId == id && it.state != OfferState.REJECTED && it.source != OfferOrigin.MANUAL && it.mode != ReadMode.MANUAL
+                it.productId == id && it.state != OfferState.REJECTED && it.source != OfferOrigin.MANUAL &&
+                    it.mode != ReadMode.MANUAL && it.mode != ReadMode.PHONE
             }
         }
         for (o in offers) refreshOffer(o)
@@ -266,12 +272,17 @@ class WishlistService(
         }
     }
 
+    /**
+     * Lê [o] no servidor. Uma oferta PHONE só chega aqui como sonda semanal ([WishlistStore.offersDue]):
+     * se a leitura correr bem a oferta volta a ser lida pelo servidor; se falhar, fica como estava
+     * (o store não lhe escreve o erro) e não conta para STORE_FAILING.
+     */
     private suspend fun refreshOffer(o: OfferDto) {
         when (val r = reader.read(o.url)) {
             is ReadResult.Ok -> db { store.recordRead(o.id, r.info, r.mode, null) }
             is ReadResult.Failed -> {
                 db { store.recordRead(o.id, null, r.mode, r.reason) }
-                checkStoreFailing(o.store)
+                if (o.mode != ReadMode.PHONE) checkStoreFailing(o.store)
             }
         }
         recompute(o.productId)
@@ -375,6 +386,26 @@ class WishlistService(
                 val offer = store.snapshot().offers.first { it.id == offerId }
                 recomputeLocked(offer.productId)
                 offer
+            }
+        }
+    }
+
+    /**
+     * Uma leitura feita no telemóvel (a loja bloqueia o servidor). Não mexe no estado nem no URL da
+     * oferta; a oferta passa a PHONE, por isso o servidor deixa de a ler (salvo a sonda semanal).
+     */
+    suspend fun recordPhoneRead(offerId: Long, req: PhoneReadRequest): PhoneReadResult {
+        if (req.priceCents <= 0) throw IllegalArgumentException("preço inválido")
+        return db {
+            synchronized(store) {
+                val snap = store.snapshot()
+                val offer = snap.offers.firstOrNull { it.id == offerId } ?: throw NoSuchElementException("oferta $offerId")
+                val product = snap.products.first { it.id == offer.productId }
+                val info = req.toProductInfo()
+                if (matchProduct(productRef(product), info) == Match.DIFFERENT) return@synchronized PhoneReadResult.DifferentProduct
+                store.recordRead(offerId, info, ReadMode.PHONE, null)
+                recomputeLocked(offer.productId)
+                PhoneReadResult.Recorded(store.snapshot().offers.first { it.id == offerId })
             }
         }
     }

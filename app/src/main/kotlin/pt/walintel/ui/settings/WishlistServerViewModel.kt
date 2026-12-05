@@ -48,6 +48,8 @@ data class WishlistServerUiState(
     val testing: Boolean = false,
     val status: ServerStatus? = null,
     val health: List<StoreHealthRow> = emptyList(),
+    /** «Lembrar preços por confirmar»: the daily reminder is on. */
+    val reminder: Boolean = true,
 ) {
     val canTest: Boolean get() = url.isNotBlank() && token.isNotBlank() && !testing
 }
@@ -73,8 +75,8 @@ class WishlistServerViewModel @Inject constructor(
         val health: List<StoreHealthRow> = emptyList(),
     )
 
-    val state: StateFlow<WishlistServerUiState> = combine(fields, outcome, settings.wishlistServer) { f, o, saved ->
-        WishlistServerUiState(f.url, f.token, saved != null, o.testing, o.status, o.health)
+    val state: StateFlow<WishlistServerUiState> = combine(fields, outcome, settings.wishlistServer, settings.wishlistPhoneReminder) { f, o, saved, reminder ->
+        WishlistServerUiState(f.url, f.token, saved != null, o.testing, o.status, o.health, reminder)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WishlistServerUiState())
 
     init {
@@ -132,6 +134,11 @@ class WishlistServerViewModel @Inject constructor(
                 outcome.update { it.copy(testing = false, status = (e as? ApiError).toStatus()) }
             }
         }
+    }
+
+    /** Turns the daily «preços por confirmar» reminder on or off. */
+    fun setReminder(on: Boolean) {
+        viewModelScope.launch { settings.setWishlistPhoneReminder(on) }
     }
 
     /** Forgets the server and the local copy of its lists. */

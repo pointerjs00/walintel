@@ -398,6 +398,9 @@ interface WishlistDao {
     suspend fun offersOf(productId: Long): List<WishOfferEntity>
 
     @Upsert
+    suspend fun upsertOffer(offer: WishOfferEntity)
+
+    @Upsert
     suspend fun upsertPurchaseLink(link: PurchaseLinkEntity)
 
     @Query("DELETE FROM wish_purchase_links WHERE productId = :productId")

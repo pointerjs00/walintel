@@ -22,7 +22,7 @@ Três princípios guiam a app:
 - **Pouco trabalho manual.** A app aprende as regras de categorização à medida que usas, para não
   teres de classificar tudo todos os meses.
 
-## O que faz hoje (0.6.0)
+## O que faz hoje (0.7.0)
 
 - **Importar:** lê o extrato da conta à ordem (`.xlsx`) e o do cartão refeição (`.xls`). Podes
   escolher o ficheiro na app ou usar «Abrir com» a partir de outra app. Os movimentos repetidos
@@ -43,7 +43,7 @@ Três princípios guiam a app:
   de preço, procura o mesmo produto noutras lojas e avisa quando o preço baixa. Diz quanto tempo
   demoras a juntar o dinheiro e liga a compra ao movimento do extrato. Procura automaticamente na
   Globaldata, PCComponentes, Worten, Rádio Popular e Amazon.es; podes colar links da PCDiga, da
-  FNAC e da Darty (estas duas bloqueiam a leitura automática, por isso o preço escreve-se à mão).
+  FNAC e da Darty (estas duas bloqueiam o servidor, por isso o preço lê-se no telemóvel, em «Atualizar»).
 - **Atualizações dentro da app:** cada versão nova chega ao telemóvel sem passar por uma loja.
 
 ## Para onde vai

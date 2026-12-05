@@ -47,6 +47,8 @@ data class OfferRow(
     /** The last reads failed and there has been no good one for a day. */
     val failing: Boolean = false,
     val failingSince: LocalDate? = null,
+    /** The phone can read it («Atualizar»): read on the phone, typed by hand, or failing. */
+    val needsPhone: Boolean = false,
 ) {
     /** Table order: priced and in stock first, then without price, sold out, and last those failing to be read. */
     val group: Int
@@ -63,12 +65,13 @@ object OfferTags {
     fun open(id: Long) = "offer-open-$id"
     fun confirm(id: Long) = "offer-confirm-$id"
     fun reject(id: Long) = "offer-reject-$id"
+    fun update(id: Long) = "offer-update-$id"
 }
 
 /**
  * A store of the table: its name, how long ago it was read (or that it cannot be), the price with
  * the shipping («portes ?» until known) or «Esgotado», and «Abrir na loja». The price is tappable
- * ([onEditPrice]) to type it by hand; the cheapest has a tinted background.
+ * ([onEditPrice]) to type it by hand; «Atualizar» ([onUpdate]) shows when the phone can read it; the cheapest has a tinted background.
  */
 @Composable
 internal fun OfferRowItem(
@@ -78,6 +81,7 @@ internal fun OfferRowItem(
     onEditPrice: () -> Unit,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    onUpdate: () -> Unit = {},
 ) {
     val shape = RoundedCornerShape(16.dp)
     val tint = if (row.cheapest) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer
@@ -109,8 +113,15 @@ internal fun OfferRowItem(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            TextButton(onClick = onOpen, modifier = Modifier.testTag(OfferTags.open(row.id))) {
-                Text(stringResource(R.string.wishlist_open_store))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onOpen, modifier = Modifier.testTag(OfferTags.open(row.id))) {
+                    Text(stringResource(R.string.wishlist_open_store))
+                }
+                if (row.needsPhone) {
+                    TextButton(onClick = onUpdate, modifier = Modifier.testTag(OfferTags.update(row.id))) {
+                        Text(stringResource(R.string.wishlist_phone_update))
+                    }
+                }
             }
         }
         Column(

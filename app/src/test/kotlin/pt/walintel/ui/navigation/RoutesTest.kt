@@ -23,5 +23,8 @@ class RoutesTest {
         assertEquals(product, Json.decodeFromString(WishlistProductRoute.serializer(), Json.encodeToString(WishlistProductRoute.serializer(), product)))
         val server = WishlistServerRoute("https://pi.exemplo.ts.net", "abc")
         assertEquals(server, Json.decodeFromString(WishlistServerRoute.serializer(), Json.encodeToString(WishlistServerRoute.serializer(), server)))
+        val phone = PhoneReadRoute(listOf(3, 7))
+        assertEquals(phone, Json.decodeFromString(PhoneReadRoute.serializer(), Json.encodeToString(PhoneReadRoute.serializer(), phone)))
+        assertEquals(PhoneReadRoute(emptyList()), Json.decodeFromString(PhoneReadRoute.serializer(), "{}"))
     }
 }

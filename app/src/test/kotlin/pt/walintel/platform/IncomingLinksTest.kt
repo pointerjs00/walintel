@@ -72,6 +72,14 @@ class IncomingLinksTest {
     }
 
     @Test
+    fun thePhoneReadExtraOpensTheUpdateScreen() {
+        assertEquals(
+            IncomingLink.PhoneRead,
+            Intent().putExtra(WishlistNotifier.EXTRA_PHONE_READ, true).toIncomingLink(),
+        )
+    }
+
+    @Test
     fun theBusHoldsOneLinkAndOnlyOneTakerGetsIt() {
         val links = IncomingLinks()
         assertNull(links.take())

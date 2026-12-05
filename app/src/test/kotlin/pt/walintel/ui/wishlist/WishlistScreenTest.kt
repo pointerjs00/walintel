@@ -42,9 +42,12 @@ class WishlistScreenTest {
         val handled = mutableListOf<Unit>()
         val opened = mutableListOf<Long>()
         val products = mutableListOf<Long>()
+        val phoneReads = mutableListOf<List<Long>>()
+        var known = mapOf<String, SharedLink>()
 
         val actions = WishlistActions(
             refresh = { refreshed++ },
+            sharedLink = { known[it] },
             createList = { n, i, c -> created += Triple(n, i, c) },
             updateList = { id, n, i, c -> updated += listOf(id, n, i, c) },
             deleteList = { id, _ -> deleted += id },
@@ -54,6 +57,7 @@ class WishlistScreenTest {
             openList = { opened += it },
             openProduct = { products += it },
             openServerSettings = { serverSettings++ },
+            openPhoneRead = { phoneReads += it },
             pendingAdd = { pending },
             onPendingAddHandled = { handled += Unit },
         )
@@ -250,6 +254,57 @@ class WishlistScreenTest {
         waitFor { r.handled.isNotEmpty() }
         assertEquals("https://loja-exemplo.pt/p/1", fieldText(AddSheetTags.LINK))
         compose.onNodeWithText("Adicionar produto").assertIsDisplayed()
+    }
+
+    @Test
+    fun aSharedLinkOfAnExistingOfferOpensTheUpdateScreenInsteadOfTheSheet() {
+        val r = Recorder().apply { known = mapOf("https://loja-exemplo.pt/p/1" to SharedLink.PhoneRead(1L)) }
+        show(SampleWishlist, r, pending = "https://loja-exemplo.pt/p/1")
+        waitFor { r.handled.isNotEmpty() }
+        compose.waitForIdle()
+        assertEquals(listOf(listOf(1L)), r.phoneReads)
+        assertTrue(r.products.isEmpty())
+        compose.onNodeWithText("Adicionar produto").assertDoesNotExist()
+    }
+
+    /** An offer the server reads well is not turned into a phone one: the link opens its product. */
+    @Test
+    fun aSharedLinkOfAHealthyOfferOpensItsProduct() {
+        val r = Recorder().apply { known = mapOf("https://loja-exemplo.pt/p/1" to SharedLink.Product(7L)) }
+        show(SampleWishlist, r, pending = "https://loja-exemplo.pt/p/1")
+        waitFor { r.handled.isNotEmpty() }
+        compose.waitForIdle()
+        assertEquals(listOf(7L), r.products)
+        assertTrue(r.phoneReads.isEmpty())
+        compose.onNodeWithText("Adicionar produto").assertDoesNotExist()
+    }
+
+    @Test
+    fun aSharedLinkOfANewProductStillOpensTheAddSheet() {
+        val r = show(SampleWishlist, pending = "https://loja-exemplo.pt/p/novo")
+        waitFor { r.handled.isNotEmpty() }
+        assertEquals("https://loja-exemplo.pt/p/novo", fieldText(AddSheetTags.LINK))
+        assertTrue(r.phoneReads.isEmpty())
+    }
+
+    @Test
+    fun theNoticeCountsThePricesToConfirmAndOpensTheUpdateScreenWithThem() {
+        val r = show(SampleWishlist.copy(phoneDueIds = listOf(3L, 5L)))
+        compose.onNodeWithText("2 preços por confirmar").assertIsDisplayed()
+        compose.onNodeWithTag(WishlistTags.PHONE_UPDATE).performClick()
+        assertEquals(listOf(listOf(3L, 5L)), r.phoneReads)
+    }
+
+    @Test
+    fun theNoticeSaysOnePriceInTheSingular() {
+        show(SampleWishlist.copy(phoneDueIds = listOf(3L)))
+        compose.onNodeWithText("1 preço por confirmar").assertIsDisplayed()
+    }
+
+    @Test
+    fun withNothingToConfirmThereIsNoNotice() {
+        show(SampleWishlist)
+        compose.onNodeWithTag(WishlistTags.PHONE_DUE).assertDoesNotExist()
     }
 
     @Test

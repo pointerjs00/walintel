@@ -25,6 +25,9 @@ sealed interface IncomingLink {
     /** The «store failing» notification's tap: opens the server settings. */
     data object OpenServer : IncomingLink
 
+    /** The «prices to confirm» notification's tap: opens «Atualizar preços» for every offer due. */
+    data object PhoneRead : IncomingLink
+
     /** A `walintel://` link that does not parse (or has no `https://` address): «Ligação inválida». */
     data object InvalidPairing : IncomingLink
 }
@@ -52,6 +55,7 @@ class IncomingLinks @Inject constructor() {
 /** The wishlist request this intent carries, or null (anything else, or input that does not parse). */
 fun Intent.toIncomingLink(): IncomingLink? {
     if (hasExtra(WishlistNotifier.EXTRA_OPEN_SERVER)) return IncomingLink.OpenServer
+    if (hasExtra(WishlistNotifier.EXTRA_PHONE_READ)) return IncomingLink.PhoneRead
     if (hasExtra(WishlistNotifier.EXTRA_PRODUCT_ID)) {
         val id = getLongExtra(WishlistNotifier.EXTRA_PRODUCT_ID, -1L)
         if (id >= 0) return IncomingLink.Product(id)

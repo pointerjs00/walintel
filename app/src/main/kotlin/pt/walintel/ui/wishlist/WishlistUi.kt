@@ -5,12 +5,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import pt.walintel.R
-import pt.walintel.core.wishlist.OfferDto
 import pt.walintel.core.wishlist.ProductStatus
 import pt.walintel.core.wishlist.SearchResultDto
 import pt.walintel.core.wishlist.effectiveCents
 import pt.walintel.core.wishlist.lowestOffer
-import pt.walintel.data.db.WishOfferEntity
+import pt.walintel.data.db.toDto
 import pt.walintel.wishlist.ApiError
 import pt.walintel.wishlist.WishlistState
 import java.time.Duration
@@ -75,14 +74,11 @@ data class WishlistUiState(
     val notice: WishlistProblem? = null,
     /** A pull-to-refresh is syncing. */
     val refreshing: Boolean = false,
+    /** The offers waiting for a phone read («preços por confirmar»), for the tab's notice. */
+    val phoneDueIds: List<Long> = emptyList(),
 )
 
 /** The offers of the state as the core's DTO, so `lowestOffer` decides the cheapest. */
-internal fun WishOfferEntity.toDto() = OfferDto(
-    id, productId, url, store, priceCents, previousPriceCents, shippingCents, currency, available,
-    variant, state, source, mode, lastReadAt, lastSuccessAt, lastError, priceChangedAt,
-)
-
 /** The screens' state from the phone's copy; [now] is epoch millis. */
 fun buildWishlistUi(state: WishlistState, now: Long): WishlistUiState {
     val offersByProduct = state.offers.groupBy { it.productId }.mapValues { (_, v) -> v.map { it.toDto() } }
@@ -185,7 +181,18 @@ class WishlistActions(
     val updateList: (id: Long, name: String, icon: String, color: Int) -> Unit = { _, _, _, _ -> },
     val deleteList: (id: Long, onDeleted: () -> Unit) -> Unit = { _, _ -> },
     val noticeShown: () -> Unit = {},
+    /** Where a shared link of an offer already stored goes, or null when the link is a new product. */
+    val sharedLink: suspend (url: String) -> SharedLink? = { null },
 )
+
+/** A shared link of an offer already in the wishlist. */
+sealed interface SharedLink {
+    /** The offer needs the phone ([pt.walintel.core.wishlist.needsPhone]): «Atualizar preços» for it. */
+    data class PhoneRead(val offerId: Long) : SharedLink
+
+    /** The server reads it well: its product's page (it is not turned into a phone offer). */
+    data class Product(val productId: Long) : SharedLink
+}
 
 /** How the wishlist screens move; the shell builds it. */
 @Immutable
@@ -194,6 +201,8 @@ class WishlistNavigation(
     val openList: (listId: Long) -> Unit = {},
     val openProduct: (productId: Long) -> Unit = {},
     val openServerSettings: () -> Unit = {},
+    /** «Atualizar preços» for these offers (empty: every one due). */
+    val openPhoneRead: (offerIds: List<Long>) -> Unit = {},
     /** A link shared to the app, waiting to be offered to the add sheet; consumed once. */
     val pendingAdd: () -> String? = { null },
     val onPendingAddHandled: () -> Unit = {},

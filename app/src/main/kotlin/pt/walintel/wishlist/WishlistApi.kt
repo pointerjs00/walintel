@@ -126,6 +126,12 @@ class WishlistApi(
             json.decodeFromString<OfferDto>(it)
         }
 
+    /** 200 the updated offer; 404 gone; 422 "Esta página é de outro produto" (an [ApiError.Http]). */
+    suspend fun phoneRead(config: ServerConfig, offerId: Long, request: PhoneReadRequest): OfferDto =
+        call(config, "POST", "offers/$offerId/phone-read", body = json.encodeToString(request)) {
+            json.decodeFromString<OfferDto>(it)
+        }
+
     suspend fun events(config: ServerConfig, since: Long? = null): List<EventDto> =
         call(config, "GET", "events", query = since?.let { "since" to it.toString() }) {
             json.decodeFromString<List<EventDto>>(it)

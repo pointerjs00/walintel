@@ -68,6 +68,7 @@ import pt.walintel.ui.wishlist.ProductDestination
 import pt.walintel.ui.wishlist.WishlistDestination
 import pt.walintel.ui.wishlist.WishlistListDestination
 import pt.walintel.ui.wishlist.WishlistNavigation
+import pt.walintel.ui.wishlist.phone.PhoneReadDestination
 import pt.walintel.ui.settings.SettingsDestination
 import pt.walintel.ui.theme.ThemeMode
 import pt.walintel.ui.theme.WalIntelTheme
@@ -122,7 +123,8 @@ private val MonthSaver = Saver<YearMonth?, String>(save = { it?.toString() }, re
  * pairing link, or a wishlist notification's tap) is acted on once, over whatever is open:
  * [onIncomingLinkHandled] must clear it. A shared link opens the Wishlist tab with the add sheet
  * on it; a pairing link opens the server settings filled in; a notification opens its product
- * (or the server settings).
+ * (or the server settings, or «Atualizar preços»). «Atualizar preços» ([phoneRead], [PhoneReadRoute]) is pushed over
+ * whatever is open, without the bar (the store's page needs the room), and «Fechar» pops it.
  *
  * Definições and the screens it opens come from [settingsScreens] (Hilt by default; tests pass
  * stand-ins). [updateFlow] (the update check and dialog; the activity passes it) is drawn over
@@ -163,8 +165,13 @@ fun WalIntelRoot(
         contentPadding: PaddingValues,
         onBack: () -> Unit,
         onOpenTransaction: (id: Long, month: YearMonth) -> Unit,
+        onUpdateOffer: (offerId: Long) -> Unit,
     ) -> Unit =
-        { route, padding, onBack, onOpenTransaction -> ProductDestination(route, padding, onBack, onOpenTransaction) },
+        { route, padding, onBack, onOpenTransaction, onUpdateOffer ->
+            ProductDestination(route, padding, onBack, onOpenTransaction, onUpdateOffer)
+        },
+    phoneRead: @Composable (route: PhoneReadRoute, contentPadding: PaddingValues, onClose: () -> Unit) -> Unit =
+        { route, padding, onClose -> PhoneReadDestination(route, padding, onClose) },
     settingsScreens: SettingsScreens = HiltSettingsScreens,
     recap: @Composable (route: RecapRoute, contentPadding: PaddingValues, navigation: RecapNavigation) -> Unit =
         { route, padding, navigation -> RecapDestination(route, padding, navigation) },
@@ -202,6 +209,8 @@ fun WalIntelRoot(
                     backStack.add(WishlistProductRoute(incomingLink.productId))
                 }
                 IncomingLink.OpenServer -> backStack.add(WishlistServerRoute())
+                // Tapped again (widget, reminder) while «Atualizar preços» is open: not a second one.
+                IncomingLink.PhoneRead -> if (backStack.lastOrNull() !is PhoneReadRoute) backStack.add(PhoneReadRoute())
                 IncomingLink.InvalidPairing -> {
                     // Consuming the link changes this effect's key and cancels it, so the
                     // message is shown from a scope that outlives the effect.
@@ -344,6 +353,7 @@ fun WalIntelRoot(
                                         openList = { backStack.add(WishlistListRoute(it)) },
                                         openProduct = { backStack.add(WishlistProductRoute(it)) },
                                         openServerSettings = { backStack.add(WishlistServerRoute()) },
+                                        openPhoneRead = { backStack.add(PhoneReadRoute(it)) },
                                         pendingAdd = { pendingAdd },
                                         onPendingAddHandled = { pendingAdd = null },
                                     )
@@ -368,7 +378,11 @@ fun WalIntelRoot(
                                         // The movement that paid for it, in its month, as Início's Recentes opens one.
                                         backStack.selectTab(TransactionsRoute(TransactionFilter(month = month), openDetail = id))
                                     },
+                                    { offerId -> backStack.add(PhoneReadRoute(listOf(offerId))) },
                                 )
+                            }
+                            entry<PhoneReadRoute> { route ->
+                                phoneRead(route, contentPadding) { backStack.removeLastOrNull() }
                             }
                             entry<SettingsRoute> {
                                 settingsScreens.settings(contentPadding, { backStack.removeLastOrNull() }) { backStack.add(it) }

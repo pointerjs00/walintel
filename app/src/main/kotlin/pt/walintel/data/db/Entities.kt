@@ -312,6 +312,16 @@ fun ProductDto.toEntity() = WishProductEntity(
     statusChangedAt, createdAt, discovery,
 )
 
+fun WishProductEntity.toDto() = ProductDto(
+    id, listId, name, brand, ean, mpn, imageUrl, notes, priority, targetPriceCents, status,
+    statusChangedAt, createdAt, discovery,
+)
+
+fun WishOfferEntity.toDto() = OfferDto(
+    id, productId, url, store, priceCents, previousPriceCents, shippingCents, currency, available,
+    variant, state, source, mode, lastReadAt, lastSuccessAt, lastError, priceChangedAt,
+)
+
 fun OfferDto.toEntity() = WishOfferEntity(
     id, productId, url, store, priceCents, previousPriceCents, shippingCents, currency, available,
     variant, state, source, mode, lastReadAt, lastSuccessAt, lastError, priceChangedAt,

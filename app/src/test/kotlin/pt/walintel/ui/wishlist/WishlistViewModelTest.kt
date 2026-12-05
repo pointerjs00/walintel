@@ -2,6 +2,7 @@ package pt.walintel.ui.wishlist
 
 import android.app.Application
 import androidx.lifecycle.ViewModelStore
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
@@ -14,6 +15,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import pt.walintel.core.wishlist.ReadMode
 import pt.walintel.data.ServerConfig
 import pt.walintel.data.TestClock
 import pt.walintel.data.TestDatabase
@@ -99,6 +101,65 @@ class WishlistViewModelTest {
         assertEquals(listOf("POST /api/v1/products"), requests.filter { it.startsWith("POST") })
         val product = bodies[requests.indexOf("POST /api/v1/products")]
         assertTrue(product.contains("\"listId\":7"), product)
+    }
+
+    @Test
+    fun theStateListsTheOffersWaitingForAPhoneRead() {
+        runBlocking {
+            db.wishlistDao().replaceAll(
+                listOf(WishListEntity(1, "Computador", "favorite", 1, 0)),
+                listOf(wishProduct(1, 1, "Teclado Exemplo K1")),
+                listOf(
+                    wishOffer(1, 1, "Loja Exemplo", 12_999, readAt = Now - 2 * 86_400_000L).copy(lastError = "sem preço"),
+                    wishOffer(2, 1, "Outra Loja Exemplo", 13_500),
+                ),
+            )
+        }
+        val vm = viewModel()
+        // The state is shared on the main dispatcher, so the main looper is pumped while waiting.
+        val latest = java.util.concurrent.atomic.AtomicReference(WishlistUiState())
+        val job = kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Default) { vm.state.collect { latest.set(it) } }
+        val deadline = System.currentTimeMillis() + 5_000
+        while (latest.get().phoneDueIds.isEmpty() && System.currentTimeMillis() < deadline) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+        }
+        job.cancel()
+        assertEquals(listOf(1L), latest.get().phoneDueIds)
+    }
+
+    @Test
+    fun aSharedLinkIsMatchedToAnExistingOffer() {
+        runBlocking {
+            db.wishlistDao().replaceAll(
+                listOf(WishListEntity(1, "Computador", "favorite", 1, 0)),
+                listOf(wishProduct(1, 1, "Teclado Exemplo K1")),
+                listOf(wishOffer(4, 1, "Loja Exemplo", 12_999)),
+            )
+        }
+        val vm = viewModel()
+        // Read well by the server: the link opens the product, it is not turned into a phone offer.
+        assertEquals(SharedLink.Product(1L), runBlocking { vm.sharedLink("https://loja-exemplo.pt/p/4") })
+        assertEquals(null, runBlocking { vm.sharedLink("https://loja-exemplo.pt/p/outro") })
+    }
+
+    @Test
+    fun aSharedLinkGoesToTheUpdateScreenOnlyWhenTheOfferNeedsThePhone() {
+        runBlocking {
+            db.wishlistDao().replaceAll(
+                listOf(WishListEntity(1, "Computador", "favorite", 1, 0)),
+                listOf(wishProduct(1, 1, "Teclado Exemplo K1"), wishProduct(2, 1, "Rato Exemplo M2")),
+                listOf(
+                    wishOffer(4, 1, "Loja Exemplo", 12_999).copy(mode = ReadMode.PHONE),
+                    wishOffer(5, 2, "Outra Loja Exemplo", 5_999).copy(lastError = "403"),
+                    wishOffer(6, 2, "Terceira Loja Exemplo", 6_499),
+                ),
+            )
+        }
+        val vm = viewModel()
+        assertEquals(SharedLink.PhoneRead(4L), runBlocking { vm.sharedLink("https://loja-exemplo.pt/p/4") })
+        assertEquals(SharedLink.PhoneRead(5L), runBlocking { vm.sharedLink("https://loja-exemplo.pt/p/5") })
+        assertEquals(SharedLink.Product(2L), runBlocking { vm.sharedLink("https://loja-exemplo.pt/p/6") })
     }
 
     @Test

@@ -29,6 +29,7 @@ import pt.walintel.ui.home.November
 import pt.walintel.ui.home.staticHome
 import pt.walintel.ui.navigation.CategoryDetailRoute
 import pt.walintel.ui.navigation.HomeRoute
+import pt.walintel.ui.navigation.PhoneReadRoute
 import pt.walintel.ui.transactions.Groceries
 import pt.walintel.ui.navigation.WalIntelRoot
 import pt.walintel.ui.settings.staticSettingsScreens
@@ -461,6 +462,7 @@ class NavigationTest {
         link: IncomingLink? = null,
         onLinkHandled: () -> Unit = {},
         state: pt.walintel.ui.wishlist.WishlistUiState = SampleWishlist,
+        linkState: androidx.compose.runtime.MutableState<IncomingLink?>? = null,
         onBackStack: (NavBackStack<NavKey>) -> Unit = {},
     ) = compose.setContent {
         val backStack = rememberNavBackStack(HomeRoute, *route)
@@ -472,7 +474,8 @@ class NavigationTest {
             wishlistList = staticWishlistList(state),
             wishlistProduct = staticWishlistProduct(),
             settingsScreens = staticSettingsScreens(),
-            incomingLink = link,
+            phoneRead = { _, _, _ -> Text("Atualizar preços") },
+            incomingLink = linkState?.value ?: link,
             onIncomingLinkHandled = onLinkHandled,
         )
     }
@@ -494,6 +497,30 @@ class NavigationTest {
         startWishlist(WishlistRoute, WishlistListRoute(1))
         tab("Wishlist").assertIsSelected()
         compose.onNodeWithText("Teclado Exemplo K1").assertIsDisplayed()
+    }
+
+    @Test
+    fun updatingPricesOpensWithoutTheBarAndClosesBack() {
+        lateinit var backStack: NavBackStack<NavKey>
+        compose.setContent {
+            backStack = rememberNavBackStack(HomeRoute, WishlistRoute, PhoneReadRoute(listOf(4)))
+            WalIntelRoot(
+                backStack = backStack,
+                home = staticHome(),
+                wishlist = staticWishlist(SampleWishlist),
+                phoneRead = { route, _, onClose ->
+                    androidx.compose.material3.TextButton(onClick = onClose) {
+                        androidx.compose.material3.Text("Leitura ${route.offerIds}")
+                    }
+                },
+                settingsScreens = staticSettingsScreens(),
+            )
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Wishlist").assertDoesNotExist()
+        compose.onNodeWithText("Leitura [4]").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(HomeRoute, WishlistRoute), backStack.toList())
     }
 
     @Test
@@ -566,6 +593,22 @@ class NavigationTest {
         compose.waitForIdle()
         assertEquals(listOf(HomeRoute, WishlistRoute, WishlistProductRoute(5)), backStack.toList())
         tab("Wishlist").assertIsSelected()
+    }
+
+    /** The widget or the reminder tapped again while «Atualizar preços» is open: still only one. */
+    @Test
+    fun aPhoneReadLinkOpensTheUpdateScreenOnce() {
+        lateinit var backStack: NavBackStack<NavKey>
+        val link = mutableStateOf<IncomingLink?>(IncomingLink.PhoneRead)
+        startWishlist(linkState = link, onLinkHandled = { link.value = null }) { backStack = it }
+        compose.waitForIdle()
+        assertEquals(listOf(HomeRoute, PhoneReadRoute()), backStack.toList())
+        compose.onNodeWithText("Atualizar preços").assertIsDisplayed()
+
+        link.value = IncomingLink.PhoneRead
+        compose.waitForIdle()
+        assertEquals(listOf(HomeRoute, PhoneReadRoute()), backStack.toList())
+        assertEquals(null, link.value)
     }
 
     @Test

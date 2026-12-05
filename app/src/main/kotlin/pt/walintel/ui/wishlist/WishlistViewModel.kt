@@ -14,6 +14,8 @@ import kotlinx.coroutines.launch
 import pt.walintel.core.wishlist.NewListRequest
 import pt.walintel.core.wishlist.SearchResultDto
 import pt.walintel.core.wishlist.UpdateListRequest
+import pt.walintel.core.wishlist.needsPhone
+import pt.walintel.data.db.toDto
 import pt.walintel.ui.theme.WalPalette
 import pt.walintel.wishlist.ApiError
 import pt.walintel.wishlist.WishlistRepository
@@ -36,8 +38,14 @@ class WishlistViewModel @Inject constructor(
     private val notice = MutableStateFlow<WishlistProblem?>(null)
     private val refreshing = MutableStateFlow(false)
 
-    val state: StateFlow<WishlistUiState> = combine(repository.state, notice, refreshing) { state, notice, refreshing ->
-        buildWishlistUi(state, clock.millis()).copy(notice = notice, refreshing = refreshing)
+    val state: StateFlow<WishlistUiState> = combine(
+        repository.state,
+        notice,
+        refreshing,
+        repository.observePhoneDue(clock::millis),
+    ) { state, notice, refreshing, due ->
+        buildWishlistUi(state, clock.millis())
+            .copy(notice = notice, refreshing = refreshing, phoneDueIds = due.map { it.offerId })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WishlistUiState())
 
     val actions = WishlistActions(
@@ -49,6 +57,7 @@ class WishlistViewModel @Inject constructor(
         updateList = ::updateList,
         deleteList = ::deleteList,
         noticeShown = { notice.value = null },
+        sharedLink = ::sharedLink,
     )
 
     /** Pulls the server's lists; a failure shows as the state's problem, the copy stays. */
@@ -77,6 +86,15 @@ class WishlistViewModel @Inject constructor(
         repository.keepFresh {
             state.value.lists.any { (listId == null || it.id == listId) && it.discovering }
         }
+    }
+
+    /**
+     * Where a shared link of an offer already stored goes: «Atualizar preços» only if the offer needs
+     * the phone ([needsPhone]); otherwise its product. Null for a link that is not in the wishlist.
+     */
+    suspend fun sharedLink(url: String): SharedLink? {
+        val offer = repository.offerForUrl(url) ?: return null
+        return if (needsPhone(offer.toDto())) SharedLink.PhoneRead(offer.id) else SharedLink.Product(offer.productId)
     }
 
     suspend fun search(query: String): Result<List<SearchResultDto>> = repository.search(query)

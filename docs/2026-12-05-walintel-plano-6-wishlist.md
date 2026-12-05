@@ -694,3 +694,8 @@ Se a Task 1 registou `DIRECT_STORES` vazia, esta task fica feita com uma nota no
   cancelado em `WalIntelRoot.kt`). O APK em `dist/` é anterior às correções e tem de ser
   reconstruído antes de publicar. Próximo passo: essa correção, reconstruir, e publicar quando o
   utilizador autorizar (app 0.6.0 + imagem do servidor por tag `v0.6.0`).
+- 2026-12-05: «Ligação inválida» corrigida (`e98b10a`). Publicada a 0.6.0: `main` = `829602d`,
+  release `v0.6.0` com o APK (certificado verificado), imagem
+  `ghcr.io/pointerjs00/walintel-server:0.6.0` construída pelo CI; CI verde. Próximo passo do
+  utilizador: tornar a imagem pública e instalar no Pi (`server/deploy/README.md`). Depois:
+  Investimentos.

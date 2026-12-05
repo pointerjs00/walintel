@@ -26,11 +26,13 @@ import pt.walintel.core.wishlist.OfferState
 import pt.walintel.core.wishlist.ProductStatus
 import pt.walintel.core.wishlist.UpdateProductRequest
 import pt.walintel.core.wishlist.effectiveCents
+import pt.walintel.core.wishlist.needsPhone
 import pt.walintel.core.wishlist.lowestOffer
 import pt.walintel.core.wishlist.visitsEquivalent
 import pt.walintel.core.wishlist.weeksToSave
 import pt.walintel.data.db.TransactionEntity
 import pt.walintel.data.db.WishOfferEntity
+import pt.walintel.data.db.toDto
 import pt.walintel.data.db.WishProductEntity
 import pt.walintel.wishlist.ApiError
 import pt.walintel.wishlist.PurchaseLinker
@@ -149,6 +151,7 @@ internal fun productUi(
             lastSuccessAt = it.lastSuccessAt,
             failing = failing(it),
             failingSince = if (failing(it)) (it.lastSuccessAt ?: it.lastReadAt)?.let(::day) else null,
+            needsPhone = needsPhone(it),
         )
     }.sortedWith(compareBy({ it.group }, { it.effectiveCents ?: Long.MAX_VALUE }, { it.id }))
     val price = lowest?.let(::effectiveCents)

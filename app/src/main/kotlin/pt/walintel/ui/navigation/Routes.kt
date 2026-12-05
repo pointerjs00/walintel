@@ -90,3 +90,10 @@ data class WishlistListRoute(val listId: Long) : NavKey
 /** One product with its offers, pushed over a list (or from a notification). */
 @Serializable
 data class WishlistProductRoute(val productId: Long) : NavKey
+
+/**
+ * «Atualizar preços»: the store pages of [offerIds] opened one after the other on the phone, to
+ * read their prices. Empty means every offer due when the screen opens.
+ */
+@Serializable
+data class PhoneReadRoute(val offerIds: List<Long> = emptyList()) : NavKey

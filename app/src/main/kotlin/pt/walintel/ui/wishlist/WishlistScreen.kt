@@ -20,6 +20,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -56,6 +58,8 @@ object WishlistTags {
     const val SERVER_SETTINGS = "wishlist-server-settings"
     const val LIST = "wishlist-list-"
     const val PULL = "wishlist-pull"
+    const val PHONE_DUE = "wishlist-phone-due"
+    const val PHONE_UPDATE = "wishlist-phone-update"
 }
 
 @Composable
@@ -109,8 +113,16 @@ fun WishlistScreen(
     LaunchedEffect(pending, state.loaded, state.configured) {
         if (pending != null && state.loaded) {
             if (state.configured) {
-                addUrl = pending
-                adding = true
+                // A link of an offer already in the wishlist does not open the add sheet: «Atualizar
+                // preços» if the offer needs the phone, else its product.
+                when (val link = actions.sharedLink(pending)) {
+                    is SharedLink.PhoneRead -> navigation.openPhoneRead(listOf(link.offerId))
+                    is SharedLink.Product -> navigation.openProduct(link.productId)
+                    null -> {
+                        addUrl = pending
+                        adding = true
+                    }
+                }
             }
             navigation.onPendingAddHandled()
         }
@@ -141,6 +153,13 @@ fun WishlistScreen(
                     StatusLine(state, onRetry = actions.refresh, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                     if (notifications.off) {
                         NotificationsOffRow(notifications.enable, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                    }
+                    if (state.phoneDueIds.isNotEmpty()) {
+                        PhoneDueNotice(
+                            count = state.phoneDueIds.size,
+                            onUpdate = { navigation.openPhoneRead(state.phoneDueIds) },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
                     }
                     PullToRefreshBox(
                         isRefreshing = state.refreshing,
@@ -211,6 +230,31 @@ fun WishlistScreen(
             onSave = actions.createList,
             onDismiss = { creating = false },
         )
+    }
+}
+
+/** «2 preços por confirmar» with «Atualizar»: the offers only the phone can read. */
+@Composable
+private fun PhoneDueNotice(count: Int, onUpdate: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = modifier.fillMaxWidth().testTag(WishlistTags.PHONE_DUE),
+    ) {
+        Row(
+            Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                pluralStringResource(R.plurals.wishlist_phone_due, count, count),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onUpdate, modifier = Modifier.testTag(WishlistTags.PHONE_UPDATE)) {
+                Text(stringResource(R.string.wishlist_phone_update))
+            }
+        }
     }
 }
 

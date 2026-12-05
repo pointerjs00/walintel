@@ -50,6 +50,7 @@ class ProductScreenTest {
         var bought = 0
         var gaveUp = 0
         val opened = mutableListOf<Pair<Long, YearMonth>>()
+        val updated = mutableListOf<Long>()
         var addAnswer: Result<Unit> = Result.success(Unit)
 
         val actions = ProductActions(
@@ -71,7 +72,11 @@ class ProductScreenTest {
     private fun show(state: ProductUiState = sampleProduct(), r: Recorder = Recorder()): Recorder {
         compose.setContent {
             WalIntelTheme {
-                ProductScreen(state, PaddingValues(), r.actions, onBack = {}, onOpenTransaction = { id, month -> r.opened += id to month })
+                ProductScreen(
+                    state, PaddingValues(), r.actions, onBack = {},
+                    onOpenTransaction = { id, month -> r.opened += id to month },
+                    onUpdateOffer = { r.updated += it },
+                )
             }
         }
         return r
@@ -92,6 +97,21 @@ class ProductScreenTest {
         for (store in order) text(store).assertIsDisplayed()
         // The cheapest is the headline: 125,00 € at Outra Loja Exemplo.
         assertTrue(count("125,00 €") >= 2)
+    }
+
+    @Test
+    fun theUpdateButtonShowsOnAFailingOfferAndNotOnAGoodOne() {
+        show()
+        // Offer 4 (HTTP, failing) has it; offers 1 to 3 (HTTP, good) do not.
+        compose.onNodeWithTag(OfferTags.update(4)).performScrollTo().assertIsDisplayed()
+        for (id in 1L..3L) compose.onNodeWithTag(OfferTags.update(id)).assertDoesNotExist()
+    }
+
+    @Test
+    fun theUpdateButtonOpensTheUpdateScreenForThatOffer() {
+        val r = show()
+        compose.onNodeWithTag(OfferTags.update(4)).performScrollTo().performClick()
+        assertEquals(listOf(4L), r.updated)
     }
 
     @Test

@@ -43,7 +43,7 @@ class WishlistApiTest {
     @Test
     fun theBearerTokenIsSentOnEveryRouteButInfo() = runTest {
         server.enqueue(json(200, emptyWishlist))
-        server.enqueue(json(200, """{"version":"0.6.0","apiVersion":1}"""))
+        server.enqueue(json(200, """{"version":"0.6.0","apiVersion":2}"""))
         api.wishlist(config)
         api.info(config)
         val first = server.takeRequest()
@@ -81,7 +81,7 @@ class WishlistApiTest {
 
     @Test
     fun aDifferentApiVersionIsIncompatible() = runTest {
-        server.enqueue(json(200, """{"version":"0.9.0","apiVersion":2}"""))
+        server.enqueue(json(200, """{"version":"0.9.0","apiVersion":3}"""))
         val e = assertFailsWith<ApiError.Incompatible> { api.info(config) }
         assertEquals("0.9.0", e.serverVersion)
     }
@@ -141,5 +141,31 @@ class WishlistApiTest {
         assertEquals(1, api.search(config, "teclado k1 & co").size)
         server.takeRequest()
         assertEquals("/api/v1/search?q=teclado%20k1%20%26%20co", server.takeRequest().path)
+    }
+
+    @Test
+    fun phoneReadPostsTheReadAndDecodesTheOffer() = runTest {
+        server.enqueue(json(200, offer))
+        val result = api.phoneRead(
+            config, 4,
+            PhoneReadRequest("https://www.lojaexemplo.pt/teclado-k1", 4990, currency = "EUR", available = true, name = "Teclado Exemplo K1"),
+        )
+        assertEquals(4990L, result.priceCents)
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/offers/4/phone-read", request.path)
+        assertEquals("Bearer codigo-exemplo", request.getHeader("Authorization"))
+        val body = WishlistJson.decodeFromString<PhoneReadRequest>(request.body.readUtf8())
+        assertEquals("https://www.lojaexemplo.pt/teclado-k1", body.finalUrl)
+        assertEquals(4990L, body.priceCents)
+        assertEquals("Teclado Exemplo K1", body.name)
+    }
+
+    @Test
+    fun phoneRead422IsAnHttpErrorWithTheServersText() = runTest {
+        server.enqueue(json(422, """{"error":"Esta página é de outro produto"}"""))
+        val e = assertFailsWith<ApiError.Http> { api.phoneRead(config, 4, PhoneReadRequest("https://www.lojaexemplo.pt/x", 100)) }
+        assertEquals(422, e.code)
+        assertEquals("Esta página é de outro produto", e.message)
     }
 }

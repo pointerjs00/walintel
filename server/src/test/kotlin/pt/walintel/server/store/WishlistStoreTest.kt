@@ -160,6 +160,78 @@ class WishlistStoreTest {
         assertTrue(store.offersDue(clock.millis(), every).isEmpty())
     }
 
+    @Test fun offersDueSkipsPhoneOffers() {
+        val p = newProduct()
+        val a = offer(p, "https://www.loja-exemplo.pt/a")
+        val b = offer(p, "https://www.loja-exemplo.pt/b")
+        store.recordRead(b.id, null, ReadMode.HTTP, "403")
+        store.recordRead(b.id, info(100), ReadMode.PHONE, null)
+        clock.plus(Duration.ofDays(2))
+        assertEquals(listOf(a.id), store.offersDue(clock.millis(), Duration.ofHours(6)).map { it.id })
+    }
+
+    @Test fun phoneOfferIsDueForAServerProbeOnceAWeek() {
+        val p = newProduct()
+        val b = offer(p, "https://www.loja-exemplo.pt/b")
+        val every = Duration.ofHours(6)
+        store.recordRead(b.id, null, ReadMode.HTTP, "403")
+        clock.plus(Duration.ofDays(1))
+        store.recordRead(b.id, info(100), ReadMode.PHONE, null)
+        // Measured from the last server attempt, not from the phone read.
+        clock.plus(Duration.ofDays(5))
+        store.recordRead(b.id, info(100), ReadMode.PHONE, null)
+        clock.plus(Duration.ofHours(23))
+        assertTrue(store.offersDue(clock.millis(), every).isEmpty())
+        clock.plus(Duration.ofHours(2))
+        assertEquals(listOf(b.id), store.offersDue(clock.millis(), every).map { it.id })
+        // A failed probe is a server attempt: the next one waits another week.
+        store.recordRead(b.id, null, ReadMode.BROWSER, "403")
+        clock.plus(Duration.ofDays(6))
+        assertTrue(store.offersDue(clock.millis(), every).isEmpty())
+        clock.plus(Duration.ofDays(1))
+        assertEquals(listOf(b.id), store.offersDue(clock.millis(), every).map { it.id })
+    }
+
+    @Test fun phoneOfferNeverReadByTheServerIsDueForAProbe() {
+        val p = newProduct()
+        val b = offer(p, "https://www.loja-exemplo.pt/b")
+        store.recordRead(b.id, info(100), ReadMode.PHONE, null)
+        assertEquals(listOf(b.id), store.offersDue(clock.millis(), Duration.ofHours(6)).map { it.id })
+    }
+
+    @Test fun failedServerReadNeverTouchesAPhoneOffer() {
+        val p = newProduct()
+        val b = offer(p, "https://www.loja-exemplo.pt/b")
+        store.recordRead(b.id, info(3499), ReadMode.PHONE, null)
+        val before = store.snapshot().offers.single()
+        clock.plus(Duration.ofDays(8))
+        store.recordRead(b.id, null, ReadMode.HTTP, "403")
+        val after = store.snapshot().offers.single()
+        assertEquals(before, after)
+        assertEquals(ReadMode.PHONE, after.mode)
+        assertEquals(3499L, after.priceCents)
+        assertNull(after.lastError)
+    }
+
+    @Test fun storeHealthIgnoresPhoneReads() {
+        val l = store.createList(NewListRequest("Casa", "home", 1))
+        val ps = (1..3).map { store.createProduct(l.id, "P$it", "https://x/$it") }
+        ps.forEach { pr ->
+            val o = offer(pr, "https://www.loja-exemplo.pt/p${pr.id}")
+            store.recordRead(o.id, null, ReadMode.HTTP, "falhou")
+        }
+        val failedAt = clock.millis()
+        clock.plus(Duration.ofMinutes(1))
+        val phone = offer(ps[0], "https://www.loja-exemplo.pt/telemovel")
+        store.recordRead(phone.id, info(100), ReadMode.PHONE, null)
+        val h = store.storeHealth(clock.millis()).single()
+        assertEquals(3, h.reads7d)
+        assertEquals(0, h.ok7d)
+        assertEquals(failedAt, h.failingSince)
+        assertEquals(3, store.readOutcomes("Loja Exemplo").size)
+        assertNull(store.lastGoodReadAt("Loja Exemplo"))
+    }
+
     @Test fun historyUsesOnlyConfirmed() {
         val p = newProduct()
         val a = offer(p, "https://www.loja-exemplo.pt/a")

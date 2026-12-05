@@ -194,6 +194,17 @@ fun Application.walintelApi(
                     call.respond(service.setManualPrice(id, req.priceCents))
                 }
 
+                post("/offers/{id}/phone-read") {
+                    val id = idOf(call)
+                    val req = call.receive<PhoneReadRequest>()
+                    offerDto(id)
+                    when (val r = service.recordPhoneRead(id, req)) {
+                        is PhoneReadResult.Recorded -> call.respond(r.offer)
+                        PhoneReadResult.DifferentProduct ->
+                            call.respond(HttpStatusCode.UnprocessableEntity, ErrorDto("Esta página é de outro produto"))
+                    }
+                }
+
                 // ---------- o resto ----------
                 get("/events") {
                     val since = call.request.queryParameters["since"]?.let {

@@ -2,12 +2,12 @@ package pt.walintel.core.wishlist
 
 import kotlinx.serialization.Serializable
 
-const val API_VERSION = 1
+const val API_VERSION = 2
 
 @Serializable enum class ProductStatus { WANT, BOUGHT, GAVE_UP }
 @Serializable enum class OfferState { CONFIRMED, PROPOSED, REJECTED }
 @Serializable enum class OfferSource { ORIGIN, KUANTOKUSTA, ADAPTER, MANUAL }
-@Serializable enum class ReadMode { HTTP, BROWSER, MANUAL }
+@Serializable enum class ReadMode { HTTP, BROWSER, MANUAL, PHONE }
 @Serializable enum class DiscoveryState { RUNNING, DONE, FAILED }
 @Serializable enum class EventType { PRICE_DROP, BELOW_TARGET, BACK_IN_STOCK, STORE_FAILING, OFFER_PROPOSED }
 
@@ -107,3 +107,16 @@ data class UpdateProductRequest(
 @Serializable data class AddOfferRequest(val url: String)
 
 @Serializable data class ManualPriceRequest(val priceCents: Long)
+
+/** A price read on the phone from the store page the user sees; [finalUrl] is where the page ended up. */
+@Serializable
+data class PhoneReadRequest(
+    val finalUrl: String,
+    val priceCents: Long,
+    val currency: String? = null,
+    val available: Boolean? = null,
+    val name: String? = null,
+    val brand: String? = null,
+    val gtin: String? = null,
+    val mpn: String? = null,
+)

@@ -270,8 +270,10 @@ class WishlistStore(file: Path, private val clock: Clock) : AutoCloseable {
                 exec("INSERT INTO price(offer_id, at, price_cents) VALUES (?,?,?)", offerId, t, price)
             }
         } else {
+            // Uma oferta PHONE mantém o preço e fica sem erro: a falha do servidor (uma sonda semanal,
+            // ou uma leitura que se cruzou com uma leitura no telemóvel) só fica no read_log.
             exec(
-                "UPDATE offer SET last_read_at = ?, last_error = ? WHERE id = ?",
+                "UPDATE offer SET last_read_at = ?, last_error = ? WHERE id = ? AND mode != 'PHONE'",
                 t, error ?: "Sem preço", offerId,
             )
         }
@@ -294,14 +296,23 @@ class WishlistStore(file: Path, private val clock: Clock) : AutoCloseable {
         exec("INSERT INTO price(offer_id, at, price_cents) VALUES (?,?,?)", offerId, t, cents)
     }
 
+    /**
+     * Ofertas a ler pelo servidor: as automáticas lidas há mais de [every]; as PHONE só como sonda,
+     * quando a última tentativa do servidor (leitura não PHONE no read_log) tem mais de
+     * [PHONE_PROBE_EVERY], ou nunca houve.
+     */
     @Synchronized
-    fun offersDue(now: Long, every: Duration): List<OfferDto> =
-        query(
+    fun offersDue(now: Long, every: Duration): List<OfferDto> {
+        val lastServerTry = "(SELECT MAX(r.at) FROM read_log r WHERE r.offer_id = o.id AND r.mode != 'PHONE')"
+        return query(
             "SELECT o.* FROM offer o JOIN product p ON p.id = o.product_id " +
-                "WHERE p.status = 'WANT' AND o.state != 'REJECTED' AND o.mode != 'MANUAL' AND o.source != 'MANUAL' " +
-                "AND (o.last_read_at IS NULL OR o.last_read_at <= ?) ORDER BY o.last_read_at IS NOT NULL, o.last_read_at, o.id",
-            now - every.toMillis(),
+                "WHERE p.status = 'WANT' AND o.state != 'REJECTED' AND o.mode != 'MANUAL' AND o.source != 'MANUAL' AND (" +
+                "(o.mode != 'PHONE' AND (o.last_read_at IS NULL OR o.last_read_at <= ?)) OR " +
+                "(o.mode = 'PHONE' AND ($lastServerTry IS NULL OR $lastServerTry <= ?))" +
+                ") ORDER BY o.last_read_at IS NOT NULL, o.last_read_at, o.id",
+            now - every.toMillis(), now - PHONE_PROBE_EVERY.toMillis(),
         ) { offerOf(it) }
+    }
 
     /** Só para testes e diagnóstico: instantes dos pontos de preço de uma oferta. */
     @Synchronized
@@ -348,16 +359,21 @@ class WishlistStore(file: Path, private val clock: Clock) : AutoCloseable {
 
     // ---------- leituras, saúde ----------
 
+    // A saúde das lojas é a do servidor: as leituras no telemóvel (mode PHONE) não contam.
+
     @Synchronized
     fun readOutcomes(store: String, limit: Int = 200): List<ReadOutcome> =
-        query("SELECT store, product_id, at, ok FROM read_log WHERE store = ? ORDER BY at DESC, id DESC LIMIT ?", store, limit) {
+        query(
+            "SELECT store, product_id, at, ok FROM read_log WHERE store = ? AND mode != 'PHONE' ORDER BY at DESC, id DESC LIMIT ?",
+            store, limit,
+        ) {
             ReadOutcome(it.getString(1), it.getLong(2), it.getLong(3), it.getInt(4) != 0)
         }
 
     /** Instante da última leitura bem sucedida da loja, ou null. */
     @Synchronized
     fun lastGoodReadAt(store: String): Long? =
-        query("SELECT MAX(at) AS m FROM read_log WHERE store = ? AND ok = 1", store) { it.longOrNull("m") }.firstOrNull()
+        query("SELECT MAX(at) AS m FROM read_log WHERE store = ? AND ok = 1 AND mode != 'PHONE'", store) { it.longOrNull("m") }.firstOrNull()
 
     /** Instante do último evento deste tipo (para esta loja), ou null. */
     @Synchronized
@@ -368,7 +384,7 @@ class WishlistStore(file: Path, private val clock: Clock) : AutoCloseable {
     fun storeHealth(now: Long): List<StoreHealthDto> {
         val since = now - Duration.ofDays(7).toMillis()
         val rows = query(
-            "SELECT store, COUNT(*) AS n, SUM(ok) AS good FROM read_log WHERE at >= ? GROUP BY store ORDER BY store", since,
+            "SELECT store, COUNT(*) AS n, SUM(ok) AS good FROM read_log WHERE at >= ? AND mode != 'PHONE' GROUP BY store ORDER BY store", since,
         ) { Triple(it.getString("store"), it.getInt("n"), it.getInt("good")) }
         return rows.map { (s, n, good) -> StoreHealthDto(s, n, good, failingSince(readOutcomes(s))) }
     }
@@ -422,5 +438,8 @@ class WishlistStore(file: Path, private val clock: Clock) : AutoCloseable {
 
     private companion object {
         const val DAY_MS = 24L * 60 * 60 * 1000
+
+        /** De quanto em quanto tempo o servidor volta a tentar ler uma oferta PHONE. */
+        val PHONE_PROBE_EVERY: Duration = Duration.ofDays(7)
     }
 }

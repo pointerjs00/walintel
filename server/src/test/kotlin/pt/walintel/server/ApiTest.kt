@@ -140,7 +140,7 @@ class ApiTest {
         assertEquals(HttpStatusCode.OK, r.status)
         val info = ApiJson.decodeFromString<InfoDto>(r.bodyAsText())
         assertEquals(API_VERSION, info.apiVersion)
-        assertEquals(1, info.apiVersion)
+        assertEquals(2, info.apiVersion)
         assertEquals("9.9.9", info.version)
     }
 
@@ -268,6 +268,27 @@ class ApiTest {
         assertEquals(listOf(EventType.PRICE_DROP), next.map { it.type })
         assertEquals(HttpStatusCode.BadRequest, c.call("GET", "/events?since=abc").status)
         assertEquals(HttpStatusCode.BadRequest, c.call("PUT", "/offers/$offerId/manual", """{"priceCents":0}""").status)
+    }
+
+    @Test
+    fun phoneReadEndpoint() = api { c ->
+        val list = c.newList()
+        val p = c.addProduct(list.id)
+        c.waitDone(p.id)
+        val offer = c.wishlist().offers.single()
+        val path = "/offers/${offer.id}/phone-read"
+        val ok = c.call("POST", path, ApiJson.encodeToString(PhoneReadRequest(offer.url, 8_000, name = "Teclado Exemplo K1")))
+        assertEquals(HttpStatusCode.OK, ok.status)
+        val dto = ApiJson.decodeFromString<OfferDto>(ok.bodyAsText())
+        assertEquals(ReadMode.PHONE, dto.mode)
+        assertEquals(8_000L, dto.priceCents)
+
+        assertEquals(HttpStatusCode.NotFound, c.call("POST", "/offers/9999/phone-read", ApiJson.encodeToString(PhoneReadRequest(offer.url, 100))).status)
+        val other = c.call("POST", path, ApiJson.encodeToString(PhoneReadRequest(offer.url, 7_000, gtin = "5901234123457")))
+        assertEquals(HttpStatusCode.UnprocessableEntity, other.status)
+        assertTrue(other.bodyAsText().contains("Esta página é de outro produto"))
+        assertEquals(HttpStatusCode.BadRequest, c.call("POST", path, ApiJson.encodeToString(PhoneReadRequest(offer.url, 0))).status)
+        assertEquals(HttpStatusCode.Unauthorized, c.call("POST", path, ApiJson.encodeToString(PhoneReadRequest(offer.url, 100)), auth = null).status)
     }
 
     @Test

@@ -57,6 +57,17 @@
         <receiver
             android:name=".update.InstallResultReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".wishlist.PhoneReadWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_phone_read_description">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_phone_read_info" />
+        </receiver>
         <!-- WorkManager starts on demand with Hilt's worker factory (see WalIntelApplication). -->
         <provider
             android:name="androidx.startup.InitializationProvider"

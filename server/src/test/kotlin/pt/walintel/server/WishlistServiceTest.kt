@@ -217,6 +217,117 @@ class WishlistServiceTest {
         assertEquals(n, web.fetched.size)
     }
 
+    // ---------- leitura no telemóvel ----------
+
+    /** Produto com [gtinA] e preço 39,99; a oferta falha depois (a loja passa a bloquear o servidor). */
+    private suspend fun TestScope.failingOffer(): Triple<WishlistService, ProductDto, OfferDto> {
+        web.pages[origin] = page("39.99", gtinA)
+        val s = service()
+        val p = s.addProduct(AddProductRequest(listId(), origin))
+        advanceUntilIdle()
+        web.pages.remove(origin)
+        clock.plus(Duration.ofHours(7))
+        s.refreshDue()
+        val o = offers(p.id).single()
+        assertTrue(o.lastError != null)
+        return Triple(s, p, o)
+    }
+
+    @Test
+    fun phoneReadRecordsPriceModeHistoryAndDropEvent() = runTest {
+        val (s, p, o) = failingOffer()
+        clock.plus(Duration.ofHours(1))
+        val before = store.priceTimes(o.id).size
+        val r = assertIs<PhoneReadResult.Recorded>(
+            s.recordPhoneRead(o.id, PhoneReadRequest(o.url, 3499, name = "Teclado Exemplo K1", gtin = gtinA)),
+        )
+        assertEquals(ReadMode.PHONE, r.offer.mode)
+        assertEquals(3499L, r.offer.priceCents)
+        assertEquals(null, r.offer.lastError)
+        assertEquals(before + 1, store.priceTimes(o.id).size)
+        assertEquals(o.url, offers(p.id).single().url)
+        assertEquals(listOf(EventType.PRICE_DROP), store.events(null).map { it.type })
+    }
+
+    @Test
+    fun phoneReadOfAnotherProductIsRejectedAndNothingChanges() = runTest {
+        val (s, p, o) = failingOffer()
+        val before = offers(p.id).single()
+        assertIs<PhoneReadResult.DifferentProduct>(s.recordPhoneRead(o.id, PhoneReadRequest(o.url, 3499, gtin = gtinB)))
+        assertEquals(before, offers(p.id).single())
+        assertTrue(store.events(null).none { it.type == EventType.PRICE_DROP })
+    }
+
+    @Test
+    fun phoneReadWithoutCodesIsRecorded() = runTest {
+        val (s, _, o) = failingOffer()
+        val r = s.recordPhoneRead(o.id, PhoneReadRequest(o.url, 3499, name = "Teclado Exemplo K1"))
+        assertIs<PhoneReadResult.Recorded>(r)
+    }
+
+    @Test
+    fun phoneReadRejectsNonPositivePriceAndUnknownOffer() = runTest {
+        val (s, _, o) = failingOffer()
+        assertFailsWith<IllegalArgumentException> { s.recordPhoneRead(o.id, PhoneReadRequest(o.url, 0)) }
+        assertFailsWith<NoSuchElementException> { s.recordPhoneRead(9999, PhoneReadRequest(o.url, 100)) }
+    }
+
+    @Test
+    fun phoneOffersAreNotReadByTheServerWithinAWeek() = runTest {
+        val (s, p, o) = failingOffer()
+        s.recordPhoneRead(o.id, PhoneReadRequest(o.url, 3499, name = "Teclado Exemplo K1"))
+        web.pages[origin] = page("20.00", gtinA)
+        val n = web.fetched.size
+        s.refreshProduct(p.id)
+        clock.plus(Duration.ofDays(2))
+        s.refreshDue()
+        assertEquals(n, web.fetched.size)
+        assertEquals(3499L, offers(p.id).single().priceCents)
+    }
+
+    @Test
+    fun phoneOfferIsProbedAfterAWeekAndASuccessLeavesPhone() = runTest {
+        val (s, p, o) = failingOffer()
+        s.recordPhoneRead(o.id, PhoneReadRequest(o.url, 3499, name = "Teclado Exemplo K1"))
+        web.pages[origin] = page("20.00", gtinA)
+        val n = web.fetched.size
+        clock.plus(Duration.ofDays(6))
+        s.refreshDue()
+        assertEquals(n, web.fetched.size)
+        clock.plus(Duration.ofDays(1) + Duration.ofHours(1))
+        s.refreshDue()
+        assertEquals(n + 1, web.fetched.size)
+        val after = offers(p.id).single()
+        assertEquals(ReadMode.HTTP, after.mode)
+        assertEquals(2000L, after.priceCents)
+    }
+
+    @Test
+    fun failedProbeKeepsPhoneAndPriceAndRaisesNoStoreFailing() = runTest {
+        val s = service()
+        val l = listId()
+        val urls = (1..3).map { "https://www.lojaexemplo.pt/p/produto-$it" }
+        urls.forEach { web.pages[it] = page("39.99", gtinA) }
+        val ids = urls.map { u ->
+            val p = s.addProduct(AddProductRequest(l, u))
+            advanceUntilIdle()
+            p.id
+        }
+        ids.forEach { id ->
+            val o = offers(id).single()
+            s.recordPhoneRead(o.id, PhoneReadRequest(o.url, 3499, name = "Teclado Exemplo K1"))
+        }
+        val before = ids.map { offers(it).single() }
+        urls.forEach { web.pages.remove(it) }
+        val n = web.fetched.size
+        clock.plus(Duration.ofDays(8))
+        s.refreshDue()
+        assertEquals(n + 3, web.fetched.size)
+        assertEquals(before, ids.map { offers(it).single() })
+        assertTrue(before.all { it.mode == ReadMode.PHONE && it.priceCents == 3499L && it.lastError == null })
+        assertTrue(store.events(null).none { it.type == EventType.STORE_FAILING })
+    }
+
     @Test
     fun storeFailingEventOncePerFailurePeriod() = runTest {
         val s = service()

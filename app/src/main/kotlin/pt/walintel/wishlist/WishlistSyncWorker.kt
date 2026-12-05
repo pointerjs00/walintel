@@ -23,6 +23,9 @@ private const val PAGE_SIZE = 500
 /** Pages read per run, so a runaway never spins; the rest waits for the next run. */
 private const val MAX_PAGES = 20
 
+/** The phone-read reminder repeats more than this long after the last one. */
+private const val REMINDER_GAP_MS = 24L * 60 * 60 * 1000
+
 /**
  * Syncs the wishlist from the user's server, then notices what happened since the last cursor:
  * one notification per event. The first time (no cursor) it only jumps the cursor to the last
@@ -55,6 +58,7 @@ class WishlistSyncWorker @AssistedInject constructor(
 
     private suspend fun syncAndNotify(): Result {
         repository.sync().exceptionOrNull()?.let { return outcome(it) }
+        remindPhoneDue()
         val stored = settings.wishlistEventCursor.first()
         val names = repository.state.first().products.associate { it.id to it.name }
         val canNotify = stored != null && notifier.canNotify()
@@ -80,6 +84,24 @@ class WishlistSyncWorker @AssistedInject constructor(
             if (page.size < PAGE_SIZE) return finish(stored, newest)
         }
         return finish(stored, newest)
+    }
+
+    /** At most one reminder a day, and only while something is due and the switch is on. */
+    private suspend fun remindPhoneDue() {
+        try {
+            if (!settings.wishlistPhoneReminder.first()) return
+            val due = repository.phoneTargets(emptyList()).size
+            if (due < 1) return
+            val now = clock.millis()
+            val last = settings.wishlistPhoneRemindedAt.first()
+            if (last != null && now - last <= REMINDER_GAP_MS) return
+            if (!notifier.canNotify()) return
+            if (notifier.notifyPhoneDue(due)) settings.setWishlistPhoneRemindedAt(now)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("WalIntel", "Phone reminder failed", e)
+        }
     }
 
     /** First run: only now, once the last event is known, the cursor jumps there (0 when there are none). */

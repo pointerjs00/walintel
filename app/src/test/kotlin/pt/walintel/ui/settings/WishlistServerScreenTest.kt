@@ -68,7 +68,7 @@ class WishlistServerScreenTest {
     private val store = ViewModelStore()
     private val token = "codigo-de-teste"
 
-    @Volatile private var info = """{"version":"0.6.0","apiVersion":1}"""
+    @Volatile private var info = """{"version":"0.6.0","apiVersion":2}"""
     @Volatile private var wishlistAnswer: MockResponse? = null
     private lateinit var viewModel: WishlistServerViewModel
 
@@ -248,7 +248,7 @@ class WishlistServerScreenTest {
 
     @Test
     fun aServerWithANewerApiAsksToUpdateTheApp() {
-        info = """{"version":"1.0.0","apiVersion":2}"""
+        info = """{"version":"1.0.0","apiVersion":3}"""
         open(address(), token)
         compose.onNodeWithTag(WishlistServerTags.TEST).performClick()
         waitForText("Versão do servidor incompatível — atualiza a app")
@@ -313,6 +313,19 @@ class WishlistServerScreenTest {
         waitForText("PCDiga · 41 de 42 leituras")
         assertEquals(address(), fieldText(WishlistServerTags.URL))
         compose.onNodeWithTag(WishlistServerTags.DISCONNECT).assertIsDisplayed()
+    }
+
+    @Test
+    fun theReminderSwitchSavesTheSetting() {
+        runBlocking { settings.setWishlistServer(ServerConfig(address(), token)) }
+        open()
+        waitForText("PCDiga · 41 de 42 leituras")
+        compose.onNodeWithText("Lembrar preços por confirmar").performScrollTo().assertIsDisplayed()
+        assertTrue(runBlocking { settings.wishlistPhoneReminder.first() })
+        compose.onNodeWithTag(WishlistServerTags.REMINDER).performScrollTo().performClick()
+        compose.waitUntil(5_000) { !runBlocking { settings.wishlistPhoneReminder.first() } }
+        compose.onNodeWithTag(WishlistServerTags.REMINDER).performClick()
+        compose.waitUntil(5_000) { runBlocking { settings.wishlistPhoneReminder.first() } }
     }
 
     @Test

@@ -87,3 +87,15 @@ abre-a no telemóvel.
 - O Chromium abre para as pesquisas na Worten e na Rádio Popular (só respondem com browser) e quando o
   pedido simples a uma loja falha, uma página de cada vez. Fica aberto entre pedidos e fecha-se sozinho
   depois de 10 minutos sem uso (volta a abrir no pedido seguinte).
+
+## Lojas que bloqueiam o servidor
+
+As ofertas de lojas que bloqueiam o servidor, como a FNAC e a Darty, mostram na app um botão
+**Atualizar**. A página abre dentro da app, o preço é lido no telemóvel e enviado ao servidor.
+
+Uma vez por semana o servidor volta a tentar ler essas ofertas sozinho; se conseguir, deixam de
+precisar do telemóvel.
+
+A app 0.7.0 precisa do servidor 0.7.0: atualiza o servidor primeiro, como na secção 4. Com um
+servidor antigo, **Atualizar preços** não abre nenhuma página e mostra «Versão do servidor
+incompatível — atualiza o servidor».

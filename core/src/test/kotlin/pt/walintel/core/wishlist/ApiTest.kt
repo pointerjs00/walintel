@@ -19,6 +19,14 @@ class ApiTest {
     }
 
     @Test
+    fun phoneReadRequestRoundTrip() {
+        val r = PhoneReadRequest("https://loja.exemplo/k1", 3499, "EUR", false, "Teclado Exemplo K1", null, "05099206111912", null)
+        assertEquals(r, json.decodeFromString<PhoneReadRequest>(json.encodeToString(r)))
+        assertEquals("\"PHONE\"", json.encodeToString(ReadMode.PHONE))
+        assertEquals(2, API_VERSION)
+    }
+
+    @Test
     fun eventRoundTripIgnoresUnknown() {
         val e = EventDto(1, 99, EventType.PRICE_DROP, 2, 3, "Loja Exemplo", 9700)
         assertEquals(e, json.decodeFromString<EventDto>(json.encodeToString(e)))

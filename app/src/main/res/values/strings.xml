@@ -836,4 +836,32 @@
     </plurals>
     <string name="wishlist_tip_visits">≈ %1$s × o teu gasto médio numa ida a %2$s</string>
     <string name="wishlist_purchase_linked">Comprado: %1$s a %2$s</string>
+    <string name="phone_read_title">Atualizar preços</string>
+    <string name="phone_read_progress">%1$d de %2$d · %3$s</string>
+    <string name="phone_read_skip">Saltar</string>
+    <string name="phone_read_challenge">Resolve a verificação da loja para continuar</string>
+    <string name="phone_read_no_price">Não consegui ler o preço</string>
+    <string name="phone_read_write_price">Escrever preço</string>
+    <string name="phone_read_other_product">Esta página é de outro produto</string>
+    <string name="phone_read_unreachable">Sem ligação ao servidor</string>
+    <string name="phone_read_retry">Tentar outra vez</string>
+    <string name="phone_read_close">Fechar</string>
+    <plurals name="phone_read_updated">
+        <item quantity="one">1 atualizado</item>
+        <item quantity="other">%d atualizados</item>
+    </plurals>
+    <plurals name="phone_read_failed">
+        <item quantity="one">1 falhou</item>
+        <item quantity="other">%d falharam</item>
+    </plurals>
+    <string name="phone_read_nothing">Nada para atualizar</string>
+    <string name="wishlist_phone_update">Atualizar</string>
+    <plurals name="wishlist_phone_due">
+        <item quantity="one">%d preço por confirmar</item>
+        <item quantity="other">%d preços por confirmar</item>
+    </plurals>
+    <string name="wishlist_phone_due_text">Toca para os atualizar</string>
+    <string name="wishlist_phone_due_none">Preços em dia</string>
+    <string name="wishlist_server_phone_reminder">Lembrar preços por confirmar</string>
+    <string name="widget_phone_read_description">Preços por confirmar</string>
 </resources>

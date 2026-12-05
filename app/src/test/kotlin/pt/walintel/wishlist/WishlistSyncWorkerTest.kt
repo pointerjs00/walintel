@@ -58,6 +58,7 @@ class WishlistSyncWorkerTest {
     /** When set, /events serves these ids as the real server does: after `since`, oldest first, at most 500. */
     private var served: LongRange? = null
     private var wishlistCode = 200
+    private var wishlistBody = WISHLIST
     private val requests = mutableListOf<RecordedRequest>()
 
     @Before
@@ -72,7 +73,7 @@ class WishlistSyncWorkerTest {
                 val path = request.path.orEmpty()
                 return when {
                     path.contains("/events") -> json(eventsCode, served?.let { page(it, path) } ?: events)
-                    path.contains("/wishlist") -> json(wishlistCode, WISHLIST)
+                    path.contains("/wishlist") -> json(wishlistCode, wishlistBody)
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -235,10 +236,82 @@ class WishlistSyncWorkerTest {
         assertEquals(11L, cursor())
     }
 
+    private fun twoDue() {
+        configure()
+        wishlistBody = WISHLIST_DUE
+    }
+
+    private fun remindedAt(at: Long) = runBlocking { settings.setWishlistPhoneRemindedAt(at) }
+    private fun reminders() = posted().filter { it.extras.getCharSequence(Notification.EXTRA_TITLE).toString().contains("por confirmar") }
+
+    @Test
+    fun twoDueAndNoEarlierReminderNotifiesAndRecordsTheTime() {
+        twoDue()
+        assertEquals(ListenableWorker.Result.success(), run())
+        val reminder = reminders().single()
+        assertEquals("2 preços por confirmar", reminder.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals("Toca para os atualizar", reminder.text())
+        assertTrue(shadowOf(reminder.contentIntent).savedIntent.getBooleanExtra(WishlistNotifier.EXTRA_PHONE_READ, false))
+        assertEquals(TestClock.millis(), runBlocking { settings.wishlistPhoneRemindedAt.first() })
+    }
+
+    @Test
+    fun twentyThreeHoursAfterTheLastReminderItStaysQuiet() {
+        twoDue()
+        remindedAt(TestClock.millis() - 23 * HOUR)
+        run()
+        assertTrue(reminders().isEmpty())
+        assertEquals(TestClock.millis() - 23 * HOUR, runBlocking { settings.wishlistPhoneRemindedAt.first() })
+    }
+
+    @Test
+    fun aDayAndAMinuteAfterTheLastReminderItNotifiesAgainWithOneNotification() {
+        twoDue()
+        remindedAt(TestClock.millis() - 24 * HOUR - 60_000)
+        run()
+        assertEquals(1, reminders().size)
+        remindedAt(TestClock.millis() - 25 * HOUR)
+        run()
+        assertEquals(1, reminders().size)
+    }
+
+    @Test
+    fun withTheSwitchOffItNeverNotifies() {
+        twoDue()
+        runBlocking { settings.setWishlistPhoneReminder(false) }
+        run()
+        assertTrue(reminders().isEmpty())
+        assertNull(runBlocking { settings.wishlistPhoneRemindedAt.first() })
+    }
+
+    @Test
+    fun withNothingDueItNeverNotifies() {
+        configure()
+        run()
+        assertTrue(reminders().isEmpty())
+        assertNull(runBlocking { settings.wishlistPhoneRemindedAt.first() })
+    }
+
+    @Test
+    fun withoutPermissionItDoesNotRecordAReminder() {
+        twoDue()
+        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        run()
+        assertNull(runBlocking { settings.wishlistPhoneRemindedAt.first() })
+    }
+
     private companion object {
+        const val HOUR = 3_600_000L
+
+        fun due(id: Int) = """{"id":$id,"productId":1,"url":"https://www.loja-exemplo.pt/p/$id","store":"Loja Exemplo","priceCents":null,
+            "previousPriceCents":null,"shippingCents":null,"currency":"EUR","available":true,"variant":null,
+            "state":"CONFIRMED","source":"ORIGIN","mode":"PHONE","lastReadAt":null,"lastSuccessAt":null,"lastError":null}"""
+
         val WISHLIST = """{"lists":[{"id":1,"name":"Casa","icon":"home","color":3,"position":0}],
             "products":[{"id":1,"listId":1,"name":"Teclado Exemplo K1","brand":null,"ean":null,"mpn":null,"imageUrl":null,
             "notes":null,"priority":0,"targetPriceCents":null,"status":"WANT","statusChangedAt":1,"createdAt":1,"discovery":"DONE"}],
             "offers":[]}"""
+
+        val WISHLIST_DUE = WISHLIST.replace(""""offers":[]""", """"offers":[${due(1)},${due(2)}]""")
     }
 }
