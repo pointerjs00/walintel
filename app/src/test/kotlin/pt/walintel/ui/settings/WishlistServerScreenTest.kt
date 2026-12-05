@@ -68,7 +68,7 @@ class WishlistServerScreenTest {
     private val store = ViewModelStore()
     private val token = "codigo-de-teste"
 
-    @Volatile private var info = """{"version":"0.6.0","apiVersion":2}"""
+    @Volatile private var info = """{"version":"0.6.0","apiVersion":3}"""
     @Volatile private var wishlistAnswer: MockResponse? = null
     private lateinit var viewModel: WishlistServerViewModel
 
@@ -248,7 +248,7 @@ class WishlistServerScreenTest {
 
     @Test
     fun aServerWithANewerApiAsksToUpdateTheApp() {
-        info = """{"version":"1.0.0","apiVersion":3}"""
+        info = """{"version":"1.0.0","apiVersion":4}"""
         open(address(), token)
         compose.onNodeWithTag(WishlistServerTags.TEST).performClick()
         waitForText("Versão do servidor incompatível — atualiza a app")

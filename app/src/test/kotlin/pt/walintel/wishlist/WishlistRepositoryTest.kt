@@ -16,6 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import pt.walintel.core.wishlist.NewListRequest
 import pt.walintel.core.wishlist.PhoneReadRequest
+import pt.walintel.core.wishlist.phoneSearchQuery
 import pt.walintel.data.ServerConfig
 import pt.walintel.data.SettingsRepository
 import pt.walintel.data.TestClock
@@ -220,15 +221,15 @@ class WishlistRepositoryTest {
     @Test
     fun testConnectionChecksTheVersionThenTheToken() = runTest {
         val repo = repository()
-        server.enqueue(json(200, """{"version":"0.6.0","apiVersion":2}"""))
+        server.enqueue(json(200, """{"version":"0.6.0","apiVersion":3}"""))
         server.enqueue(json(200, wishlist()))
         assertEquals("0.6.0", repo.testConnection(config()).getOrThrow().version)
 
-        server.enqueue(json(200, """{"version":"0.6.0","apiVersion":2}"""))
+        server.enqueue(json(200, """{"version":"0.6.0","apiVersion":3}"""))
         server.enqueue(json(401, """{"error":"não autorizado"}"""))
         assertIs<ApiError.Unauthorized>(repo.testConnection(config()).exceptionOrNull())
 
-        server.enqueue(json(200, """{"version":"1.0.0","apiVersion":3}"""))
+        server.enqueue(json(200, """{"version":"1.0.0","apiVersion":4}"""))
         assertIs<ApiError.Incompatible>(repo.testConnection(config()).exceptionOrNull())
         assertEquals(5, server.requestCount)
     }
@@ -241,13 +242,13 @@ class WishlistRepositoryTest {
         assertEquals(0, server.requestCount)
 
         settings.setWishlistServer(config())
-        server.enqueue(json(200, """{"version":"0.7.0","apiVersion":2}"""))
+        server.enqueue(json(200, """{"version":"0.7.0","apiVersion":3}"""))
         assertEquals("0.7.0", repo.checkServer().getOrThrow().version)
         server.enqueue(json(200, """{"version":"0.6.0","apiVersion":1}"""))
         assertIs<ApiError.Incompatible>(repo.checkServer().exceptionOrNull())
     }
 
-    private val info = """{"version":"0.6.0","apiVersion":2}"""
+    private val info = """{"version":"0.6.0","apiVersion":3}"""
 
     @Test
     fun connectSavesAndSyncsOnlyWhenTheTestPasses() = runTest {
@@ -434,5 +435,56 @@ class WishlistRepositoryTest {
         assertNull(settings.wishlistPhoneRemindedAt.first())
         settings.setWishlistPhoneRemindedAt(123L)
         assertEquals(123L, settings.wishlistPhoneRemindedAt.first())
+    }
+
+    private suspend fun TestScope.searchRepo(vararg stores: Pair<String, String>): WishlistRepository {
+        val settings = settings()
+        settings.setWishlistServer(config())
+        val repo = repository(settings)
+        val offers = stores.mapIndexed { i, (store, state) ->
+            phoneOffer(20 + i, 1, store, "https://exemplo.pt/$i", "HTTP", 1, state = state)
+        }
+        server.enqueue(
+            json(
+                200,
+                """{"lists":[{"id":1,"name":"Casa","icon":"home","color":3,"position":0}],
+                "products":[${phoneProduct(1, "Teclado Exemplo K1")}],"offers":[${offers.joinToString(",")}]}""",
+            ),
+        )
+        repo.sync()
+        return repo
+    }
+
+    @Test
+    fun addPhoneOfferWritesTheOfferToTheCopy() = runTest {
+        val repo = searchRepo()
+        val now = TestClock.millis()
+        server.enqueue(json(201, phoneOffer(30, 1, "Darty", "https://www.darty.pt/k1", "PHONE", now, price = 3990)))
+        server.enqueue(json(500, """{"error":"x"}"""))
+        val result = repo.addPhoneOffer(1, PhoneReadRequest("https://www.darty.pt/k1", 3990))
+        assertTrue(result.isSuccess)
+        server.takeRequest()
+        assertEquals("/api/v1/products/1/offers/phone", server.takeRequest().path)
+        val copy = db.wishlistDao().offersOf(1).first { it.id == 30L }
+        assertEquals(3990L, copy.priceCents)
+    }
+
+    @Test
+    fun phoneSearchTargetListsStoresWithoutALiveOffer() = runTest {
+        val repo = searchRepo("FNAC" to "CONFIRMED", "Worten" to "REJECTED")
+        val target = repo.phoneSearchTarget(1)!!
+        assertEquals(listOf("Worten", "Darty", "PCDiga"), target.stores)
+        assertEquals("Teclado Exemplo K1", target.productName)
+        assertEquals(phoneSearchQuery("Teclado Exemplo K1", null), target.query)
+        assertEquals(1L, target.productId)
+        assertEquals(listOf("Worten", "Darty", "PCDiga"), repo.observePhoneSearchStores(1).first())
+    }
+
+    @Test
+    fun phoneSearchTargetIsEmptyWithAllFourAndNullWithoutTheProduct() = runTest {
+        val repo = searchRepo("Worten" to "CONFIRMED", "FNAC" to "PROPOSED", "Darty" to "CONFIRMED", "PCDiga" to "CONFIRMED")
+        assertEquals(emptyList(), repo.phoneSearchTarget(1)!!.stores)
+        assertEquals(emptyList(), repo.observePhoneSearchStores(1).first())
+        assertNull(repo.phoneSearchTarget(99))
     }
 }

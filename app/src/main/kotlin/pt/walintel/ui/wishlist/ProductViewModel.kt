@@ -94,6 +94,8 @@ data class ProductUiState(
     val problem: WishlistProblem? = null,
     /** The answer to the last write that failed, to show once. */
     val notice: WishlistProblem? = null,
+    /** The search stores the product has no offer in yet, for «Procurar no telemóvel» (hidden when empty). */
+    val searchStores: List<String> = emptyList(),
     /** A pull-to-refresh is syncing. */
     val refreshing: Boolean = false,
 ) {
@@ -240,9 +242,10 @@ class ProductViewModel @AssistedInject constructor(
         repository.observeOffersOf(productId),
         combine(problem, notice, refreshing, ::Triple),
         extras,
-    ) { product, offers, (problem, notice, refreshing), (history, purchase, saving) ->
+        repository.observePhoneSearchStores(productId),
+    ) { product, offers, (problem, notice, refreshing), (history, purchase, saving), searchStores ->
         productUi(product, offers, clock.millis(), clock.zone, history, purchase, saving, problem, notice)
-            .copy(refreshing = refreshing)
+            .copy(refreshing = refreshing, searchStores = searchStores)
     }
 
     val state: StateFlow<ProductUiState> =

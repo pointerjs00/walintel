@@ -78,6 +78,13 @@ class PhoneReadScreenTest {
             resumes++
         }
 
+        // «Atualizar preços» keeps its 0.7.0 Back: these are not used.
+        override fun canGoBack() = false
+
+        override fun goBack() = Unit
+
+        override fun historyIndex() = 0
+
         @Composable
         override fun Page(onStarted: () -> Unit, onFinished: () -> Unit, modifier: Modifier) {
             started = onStarted

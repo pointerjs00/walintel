@@ -36,6 +36,13 @@ sealed interface PhoneReadResult {
     data object DifferentProduct : PhoneReadResult
 }
 
+sealed interface PhoneOfferResult {
+    data class Created(val offer: OfferDto) : PhoneOfferResult
+    data class Updated(val offer: OfferDto) : PhoneOfferResult
+    data object DifferentProduct : PhoneOfferResult
+    data object Rejected : PhoneOfferResult
+}
+
 /**
  * Adiciona produtos, descobre a mesma coisa noutras lojas, actualiza preços e regista eventos.
  * As chamadas ao [store] são bloqueantes e correm em [io].
@@ -406,6 +413,40 @@ class WishlistService(
                 store.recordRead(offerId, info, ReadMode.PHONE, null)
                 recomputeLocked(offer.productId)
                 PhoneReadResult.Recorded(store.snapshot().offers.first { it.id == offerId })
+            }
+        }
+    }
+
+    /**
+     * Uma oferta encontrada no telemóvel (a loja bloqueia o servidor): cria-a CONFIRMED com a leitura
+     * feita lá. Se o URL canónico já existe, grava a leitura nessa oferta (sem duplicar); se o
+     * utilizador a rejeitou, [PhoneOfferResult.Rejected].
+     *
+     * Fica PHONE: [refreshProduct] não a lê. Como o servidor nunca a tentou, a próxima ronda de
+     * [refreshDue] sonda-a uma vez (depois, de semana a semana): se a leitura falhar fica PHONE com o
+     * preço do telemóvel; se correr bem passa a HTTP e a ser lida pelo servidor.
+     */
+    suspend fun addPhoneOffer(productId: Long, req: PhoneReadRequest): PhoneOfferResult {
+        if (req.priceCents <= 0) throw IllegalArgumentException("preço inválido")
+        requireValidUrl(req.finalUrl)
+        return db {
+            synchronized(store) {
+                val snap = store.snapshot()
+                val product = snap.products.firstOrNull { it.id == productId } ?: throw NoSuchElementException("produto $productId")
+                val canonical = canonicalOfferUrl(req.finalUrl)
+                val existing = snap.offers.firstOrNull { it.productId == productId && canonicalOfferUrl(it.url) == canonical }
+                if (existing?.state == OfferState.REJECTED) return@synchronized PhoneOfferResult.Rejected
+                val info = req.toProductInfo()
+                if (matchProduct(productRef(product), info) == Match.DIFFERENT) return@synchronized PhoneOfferResult.DifferentProduct
+                val offer = existing
+                    ?: store.upsertOffer(productId, req.finalUrl, storeNameFor(req.finalUrl), OfferOrigin.ORIGIN, OfferState.CONFIRMED)!!
+                // Tocar em «Adicionar» nesta página confirma a oferta que estava proposta.
+                if (existing?.state == OfferState.PROPOSED) store.setOfferState(offer.id, OfferState.CONFIRMED)
+                // recordRead passa de propósito uma oferta HTTP/MANUAL existente a PHONE.
+                store.recordRead(offer.id, info, ReadMode.PHONE, null)
+                recomputeLocked(productId)
+                val saved = store.snapshot().offers.first { it.id == offer.id }
+                if (existing == null) PhoneOfferResult.Created(saved) else PhoneOfferResult.Updated(saved)
             }
         }
     }

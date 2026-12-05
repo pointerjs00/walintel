@@ -26,5 +26,7 @@ class RoutesTest {
         val phone = PhoneReadRoute(listOf(3, 7))
         assertEquals(phone, Json.decodeFromString(PhoneReadRoute.serializer(), Json.encodeToString(PhoneReadRoute.serializer(), phone)))
         assertEquals(PhoneReadRoute(emptyList()), Json.decodeFromString(PhoneReadRoute.serializer(), "{}"))
+        val search = PhoneSearchRoute(9)
+        assertEquals(search, Json.decodeFromString(PhoneSearchRoute.serializer(), Json.encodeToString(PhoneSearchRoute.serializer(), search)))
     }
 }

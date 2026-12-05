@@ -121,5 +121,5 @@ internal fun sampleProduct(
 internal fun staticWishlistProduct(
     state: ProductUiState = sampleProduct(),
     actions: ProductActions = ProductActions(),
-): @Composable (WishlistProductRoute, PaddingValues, () -> Unit, (Long, java.time.YearMonth) -> Unit, (Long) -> Unit) -> Unit =
-    { _, padding, onBack, onOpen, onUpdate -> ProductScreen(state, padding, actions, onBack, onOpen, onUpdate) }
+): @Composable (WishlistProductRoute, PaddingValues, () -> Unit, (Long, java.time.YearMonth) -> Unit, (Long) -> Unit, () -> Unit) -> Unit =
+    { _, padding, onBack, onOpen, onUpdate, onSearch -> ProductScreen(state, padding, actions, onBack, onOpen, onUpdate, onSearch) }

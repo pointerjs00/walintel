@@ -97,3 +97,10 @@ data class WishlistProductRoute(val productId: Long) : NavKey
  */
 @Serializable
 data class PhoneReadRoute(val offerIds: List<Long> = emptyList()) : NavKey
+
+/**
+ * «Procurar noutras lojas»: the search pages of the stores [productId] has no offer in, opened one
+ * after the other on the phone, to add the offer the user taps.
+ */
+@Serializable
+data class PhoneSearchRoute(val productId: Long) : NavKey

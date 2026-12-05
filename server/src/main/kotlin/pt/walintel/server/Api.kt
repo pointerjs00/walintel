@@ -175,6 +175,18 @@ fun Application.walintelApi(
                             call.respond(HttpStatusCode.UnprocessableEntity, ErrorDto("Esta página é de outro produto"))
                     }
                 }
+                post("/products/{id}/offers/phone") {
+                    val id = idOf(call)
+                    val req = call.receive<PhoneReadRequest>()
+                    when (val r = service.addPhoneOffer(id, req)) {
+                        is PhoneOfferResult.Created -> call.respond(HttpStatusCode.Created, r.offer)
+                        is PhoneOfferResult.Updated -> call.respond(r.offer)
+                        PhoneOfferResult.DifferentProduct ->
+                            call.respond(HttpStatusCode.UnprocessableEntity, ErrorDto("Esta página é de outro produto"))
+                        PhoneOfferResult.Rejected ->
+                            call.respond(HttpStatusCode.Conflict, ErrorDto("Já disseste que esta oferta não é o mesmo produto"))
+                    }
+                }
                 post("/offers/{id}/confirm") {
                     val id = idOf(call)
                     offerDto(id)

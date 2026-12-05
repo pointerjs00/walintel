@@ -30,6 +30,7 @@ import pt.walintel.ui.home.staticHome
 import pt.walintel.ui.navigation.CategoryDetailRoute
 import pt.walintel.ui.navigation.HomeRoute
 import pt.walintel.ui.navigation.PhoneReadRoute
+import pt.walintel.ui.navigation.PhoneSearchRoute
 import pt.walintel.ui.transactions.Groceries
 import pt.walintel.ui.navigation.WalIntelRoot
 import pt.walintel.ui.settings.staticSettingsScreens
@@ -59,6 +60,7 @@ import pt.walintel.ui.navigation.WishlistRoute
 import pt.walintel.ui.navigation.WishlistServerRoute
 import pt.walintel.ui.wishlist.NoServer
 import pt.walintel.ui.wishlist.SampleWishlist
+import pt.walintel.ui.wishlist.sampleProduct
 import pt.walintel.ui.wishlist.staticWishlist
 import pt.walintel.ui.wishlist.staticWishlistList
 import pt.walintel.ui.wishlist.staticWishlistProduct
@@ -521,6 +523,34 @@ class NavigationTest {
         compose.onNodeWithText("Leitura [4]").performClick()
         compose.waitForIdle()
         assertEquals(listOf(HomeRoute, WishlistRoute), backStack.toList())
+    }
+
+    @Test
+    fun searchingOnThePhoneOpensFromTheProductWithoutTheBarAndClosesBack() {
+        lateinit var backStack: NavBackStack<NavKey>
+        compose.setContent {
+            backStack = rememberNavBackStack(HomeRoute, WishlistRoute, WishlistProductRoute(1))
+            WalIntelRoot(
+                backStack = backStack,
+                home = staticHome(),
+                wishlist = staticWishlist(SampleWishlist),
+                wishlistProduct = staticWishlistProduct(sampleProduct().copy(searchStores = listOf("FNAC"))),
+                phoneSearch = { route, _, onClose ->
+                    androidx.compose.material3.TextButton(onClick = onClose) {
+                        androidx.compose.material3.Text("Pesquisa ${route.productId}")
+                    }
+                },
+                settingsScreens = staticSettingsScreens(),
+            )
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Procurar no telemóvel").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(PhoneSearchRoute(1), backStack.last())
+        compose.onNodeWithText("Wishlist").assertDoesNotExist()
+        compose.onNodeWithText("Pesquisa 1").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(HomeRoute, WishlistRoute, WishlistProductRoute(1)), backStack.toList())
     }
 
     @Test

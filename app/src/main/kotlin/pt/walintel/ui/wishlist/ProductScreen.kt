@@ -70,6 +70,7 @@ import java.util.Locale
 
 object ProductTags {
     const val ADD_STORE = "product-add-store"
+    const val PHONE_SEARCH = "product-phone-search"
     const val STORE_LINK = "product-store-link"
     const val STORE_ADD = "product-store-add"
     const val REFRESH = "product-refresh"
@@ -93,13 +94,14 @@ fun ProductDestination(
     onBack: () -> Unit,
     onOpenTransaction: (id: Long, month: YearMonth) -> Unit = { _, _ -> },
     onUpdateOffer: (offerId: Long) -> Unit = {},
+    onSearchPhone: () -> Unit = {},
     viewModel: ProductViewModel = hiltViewModel<ProductViewModel, ProductViewModel.Factory>(
         creationCallback = { factory -> factory.create(route.productId) },
     ),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     KeepFreshEffect { viewModel.keepFresh() }
-    ProductScreen(state, contentPadding, viewModel.actions, onBack, onOpenTransaction, onUpdateOffer)
+    ProductScreen(state, contentPadding, viewModel.actions, onBack, onOpenTransaction, onUpdateOffer, onSearchPhone)
 }
 
 /**
@@ -117,6 +119,7 @@ fun ProductScreen(
     onBack: () -> Unit,
     onOpenTransaction: (id: Long, month: YearMonth) -> Unit = { _, _ -> },
     onUpdateOffer: (offerId: Long) -> Unit = {},
+    onSearchPhone: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val snackbar = remember { SnackbarHostState() }
@@ -132,7 +135,7 @@ fun ProductScreen(
                 if (state.loaded && state.name == null) {
                     EmptyState(icon = "favorite", title = stringResource(R.string.wishlist_product_not_found), text = "")
                 } else if (state.loaded) {
-                    ProductContent(state, actions, onOpenTransaction, onUpdateOffer)
+                    ProductContent(state, actions, onOpenTransaction, onUpdateOffer, onSearchPhone)
                 }
             }
         }
@@ -146,6 +149,7 @@ private fun ProductContent(
     actions: ProductActions,
     onOpenTransaction: (Long, YearMonth) -> Unit,
     onUpdateOffer: (Long) -> Unit,
+    onSearchPhone: () -> Unit,
 ) {
     val offline = state.problem != null
     val uri = LocalUriHandler.current
@@ -267,6 +271,14 @@ private fun ProductContent(
                 enabled = !offline,
                 modifier = Modifier.weight(1f).testTag(ProductTags.REFRESH),
             ) { Text(stringResource(R.string.wishlist_refresh_now)) }
+        }
+        // The stores the server cannot search are added by hand on the phone, one search page at a time.
+        if (state.searchStores.isNotEmpty()) {
+            OutlinedButton(
+                onClick = onSearchPhone,
+                enabled = !offline,
+                modifier = Modifier.fillMaxWidth().testTag(ProductTags.PHONE_SEARCH),
+            ) { Text(stringResource(R.string.wishlist_phone_search)) }
         }
 
         History(state.history)

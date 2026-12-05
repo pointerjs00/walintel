@@ -31,6 +31,17 @@ interface PageHost {
 
     fun resume()
 
+    /** Whether the view has a previous page to go back to (Back goes there instead of closing). */
+    fun canGoBack(): Boolean
+
+    fun goBack()
+
+    /**
+     * Where the page on screen is in the view's back list (0 for the first page), or -1 while the view
+     * has no page (or does not exist yet).
+     */
+    fun historyIndex(): Int
+
     /** Draws the page; [onStarted] and [onFinished] follow each page load of the main frame. */
     @Composable
     fun Page(onStarted: () -> Unit, onFinished: () -> Unit, modifier: Modifier)
@@ -77,6 +88,14 @@ class WebViewPageHost : PageHost {
     override fun resume() {
         view?.onResume()
     }
+
+    override fun canGoBack(): Boolean = view?.canGoBack() == true
+
+    override fun goBack() {
+        view?.goBack()
+    }
+
+    override fun historyIndex(): Int = view?.copyBackForwardList()?.currentIndex ?: -1
 
     @SuppressLint("SetJavaScriptEnabled")
     @Composable

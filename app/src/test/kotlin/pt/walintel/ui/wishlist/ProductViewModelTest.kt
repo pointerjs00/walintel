@@ -198,6 +198,24 @@ class ProductViewModelTest {
         }
     }
 
+    /** «Procurar no telemóvel»: the search stores the product has no offer in yet. */
+    @Test
+    fun theStoresToSearchAreThoseWithoutAnOffer() {
+        seed(ProductStatus.WANT)
+        val vm = viewModel()
+        val state = runBlocking { withTimeout(10_000) { vm.uiState.first { it.loaded } } }
+        assertEquals(listOf("Worten", "FNAC", "Darty", "PCDiga"), state.searchStores)
+        runBlocking {
+            db.wishlistDao().replaceAll(
+                listOf(WishListEntity(1, "Computador", "favorite", 0, 0)),
+                listOf(wishProduct(1, 1, "Teclado Exemplo K1", ProductStatus.WANT)),
+                listOf("Worten", "FNAC", "Darty", "PCDiga").mapIndexed { i, s -> wishOffer(i + 1L, 1, s, 9_800) },
+            )
+        }
+        val after = runBlocking { withTimeout(10_000) { vm.uiState.first { it.loaded && it.searchStores.isEmpty() } } }
+        assertTrue(after.searchStores.isEmpty())
+    }
+
     @Test
     fun theHistoryComesFromTheServerWhenConnected() {
         seed(ProductStatus.WANT)

@@ -69,6 +69,7 @@ import pt.walintel.ui.wishlist.WishlistDestination
 import pt.walintel.ui.wishlist.WishlistListDestination
 import pt.walintel.ui.wishlist.WishlistNavigation
 import pt.walintel.ui.wishlist.phone.PhoneReadDestination
+import pt.walintel.ui.wishlist.phone.PhoneSearchDestination
 import pt.walintel.ui.settings.SettingsDestination
 import pt.walintel.ui.theme.ThemeMode
 import pt.walintel.ui.theme.WalIntelTheme
@@ -166,12 +167,15 @@ fun WalIntelRoot(
         onBack: () -> Unit,
         onOpenTransaction: (id: Long, month: YearMonth) -> Unit,
         onUpdateOffer: (offerId: Long) -> Unit,
+        onSearchPhone: () -> Unit,
     ) -> Unit =
-        { route, padding, onBack, onOpenTransaction, onUpdateOffer ->
-            ProductDestination(route, padding, onBack, onOpenTransaction, onUpdateOffer)
+        { route, padding, onBack, onOpenTransaction, onUpdateOffer, onSearchPhone ->
+            ProductDestination(route, padding, onBack, onOpenTransaction, onUpdateOffer, onSearchPhone)
         },
     phoneRead: @Composable (route: PhoneReadRoute, contentPadding: PaddingValues, onClose: () -> Unit) -> Unit =
         { route, padding, onClose -> PhoneReadDestination(route, padding, onClose) },
+    phoneSearch: @Composable (route: PhoneSearchRoute, contentPadding: PaddingValues, onClose: () -> Unit) -> Unit =
+        { route, padding, onClose -> PhoneSearchDestination(route, padding, onClose) },
     settingsScreens: SettingsScreens = HiltSettingsScreens,
     recap: @Composable (route: RecapRoute, contentPadding: PaddingValues, navigation: RecapNavigation) -> Unit =
         { route, padding, navigation -> RecapDestination(route, padding, navigation) },
@@ -379,10 +383,14 @@ fun WalIntelRoot(
                                         backStack.selectTab(TransactionsRoute(TransactionFilter(month = month), openDetail = id))
                                     },
                                     { offerId -> backStack.add(PhoneReadRoute(listOf(offerId))) },
+                                    { backStack.add(PhoneSearchRoute(route.productId)) },
                                 )
                             }
                             entry<PhoneReadRoute> { route ->
                                 phoneRead(route, contentPadding) { backStack.removeLastOrNull() }
+                            }
+                            entry<PhoneSearchRoute> { route ->
+                                phoneSearch(route, contentPadding) { backStack.removeLastOrNull() }
                             }
                             entry<SettingsRoute> {
                                 settingsScreens.settings(contentPadding, { backStack.removeLastOrNull() }) { backStack.add(it) }

@@ -60,10 +60,10 @@ class PhoneReadViewModel internal constructor(
     }
 
     private val session = MutableStateFlow<PhoneReadSession?>(null)
-    private val _check = MutableStateFlow<ServerCheck>(ServerCheck.Checking)
+    private val gate = ServerCheckGate(viewModelScope, checkServer, ::startSession)
 
     /** The server, checked once before any page is loaded; the session starts only once it [ServerCheck.Passed]. */
-    val check: StateFlow<ServerCheck> = _check
+    val check: StateFlow<ServerCheck> = gate.check
     private val _notice = MutableStateFlow<WishlistProblem?>(null)
 
     // Kept for a session that arrives while the screen is in the background.
@@ -83,36 +83,22 @@ class PhoneReadViewModel internal constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     init {
-        start()
+        gate.start()
     }
 
     /** «Tentar outra vez» after [ServerCheck.Unreachable]. */
-    fun retryCheck() {
-        if (_check.value == ServerCheck.Unreachable) start()
-    }
+    fun retryCheck() = gate.retry()
 
-    private fun start() {
-        _check.value = ServerCheck.Checking
-        viewModelScope.launch {
-            val error = checkServer().exceptionOrNull()
-            _check.value = when (error) {
-                null -> ServerCheck.Passed
-                is ApiError.NotConfigured -> ServerCheck.NotConfigured
-                is ApiError.Unreachable, is ApiError.Slow -> ServerCheck.Unreachable
-                is ApiError -> error.toProblem()?.let { ServerCheck.Refused(it) } ?: ServerCheck.Unreachable
-                else -> ServerCheck.Unreachable
-            }
-            if (_check.value != ServerCheck.Passed) return@launch
-            val offers = try {
-                targets(offerIds)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e("WalIntel", "Phone read targets failed", e)
-                emptyList()
-            }
-            session.value = PhoneReadSession(offers, read, send).also { s -> pausedAt?.let(s::onPause) }
+    private suspend fun startSession() {
+        val offers = try {
+            targets(offerIds)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("WalIntel", "Phone read targets failed", e)
+            emptyList()
         }
+        session.value = PhoneReadSession(offers, read, send).also { s -> pausedAt?.let(s::onPause) }
     }
 
     /** [offerId] is the offer whose page the view is loading, not necessarily the current one. */
@@ -166,18 +152,4 @@ class PhoneReadViewModel internal constructor(
             }
         }
     }
-}
-
-/**
- * The check before «Atualizar preços» loads anything: an old server would answer every reading with
- * a 404. Only [Passed] starts the session; [Unreachable] can be tried again; the others only close.
- */
-sealed interface ServerCheck {
-    data object Checking : ServerCheck
-    data object Passed : ServerCheck
-    data object Unreachable : ServerCheck
-    data object NotConfigured : ServerCheck
-
-    /** The server answered but cannot be used (another API version, mostly). */
-    data class Refused(val problem: WishlistProblem) : ServerCheck
 }

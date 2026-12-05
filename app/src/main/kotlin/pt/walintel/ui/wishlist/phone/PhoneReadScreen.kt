@@ -66,7 +66,7 @@ fun PhoneReadDestination(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     if (check != ServerCheck.Passed) {
-        ServerCheckScreen(check, viewModel::retryCheck, contentPadding, onClose)
+        ServerCheckScreen(stringResource(R.string.phone_read_title), check, viewModel::retryCheck, contentPadding, onClose)
     } else {
         PhoneReadScreen(state, notice, host, viewModel, contentPadding, onClose)
     }
@@ -205,35 +205,9 @@ private fun PhoneReadScreen(
     }
 }
 
-/**
- * Before any page: the server is missing, too old, or out of reach. Texts as in the server's settings;
- * «Tentar outra vez» only without a connection.
- */
-@Composable
-private fun ServerCheckScreen(check: ServerCheck, onRetry: () -> Unit, contentPadding: PaddingValues, onClose: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(contentPadding)) {
-        ScreenHeader(stringResource(R.string.phone_read_title), onClose)
-        val text = when (check) {
-            ServerCheck.Checking, ServerCheck.Passed -> return@Column
-            ServerCheck.Unreachable -> stringResource(R.string.phone_read_unreachable)
-            ServerCheck.NotConfigured -> stringResource(R.string.wishlist_no_server_title)
-            is ServerCheck.Refused -> problemText(check.problem)
-        }
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-            Text(text, style = MaterialTheme.typography.titleLarge)
-            if (check == ServerCheck.Unreachable) {
-                OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.phone_read_retry))
-                }
-            }
-            PrimaryButton(text = stringResource(R.string.phone_read_close), onClick = onClose, modifier = Modifier.fillMaxWidth())
-        }
-    }
-}
-
 /** The server's refusal in words: its own message, or the settings' text for a wrong code or no server. */
 @Composable
-private fun serverErrorText(error: ApiError?): String =
+internal fun serverErrorText(error: ApiError?): String =
     error?.toProblem()?.let { problemText(it) } ?: stringResource(R.string.wishlist_no_server_title)
 
 @Composable

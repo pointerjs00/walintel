@@ -23,7 +23,7 @@ class ApiTest {
         val r = PhoneReadRequest("https://loja.exemplo/k1", 3499, "EUR", false, "Teclado Exemplo K1", null, "05099206111912", null)
         assertEquals(r, json.decodeFromString<PhoneReadRequest>(json.encodeToString(r)))
         assertEquals("\"PHONE\"", json.encodeToString(ReadMode.PHONE))
-        assertEquals(2, API_VERSION)
+        assertEquals(3, API_VERSION)
     }
 
     @Test

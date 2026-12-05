@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import pt.walintel.core.wishlist.*
@@ -38,6 +39,9 @@ data class WishlistState(
 
 /** An offer waiting for a read on the phone. */
 data class PhoneDueOffer(val offerId: Long, val productId: Long, val productName: String, val store: String, val url: String)
+
+/** A product to look for in the stores it has no offer in yet. */
+data class PhoneSearchTarget(val productId: Long, val productName: String, val query: String, val stores: List<String>)
 
 private val PHONE_ORDER = compareBy<PhoneDueOffer>({ it.store.lowercase() }, { it.productName.lowercase() }, { it.offerId })
 
@@ -217,6 +221,20 @@ class WishlistRepository(
             }
         }
 
+    /**
+     * Sends a page read on the phone as a new offer of [productId] (or the one already there). Like
+     * [phoneRead], the returned offer goes into the copy at once.
+     */
+    suspend fun addPhoneOffer(productId: Long, request: PhoneReadRequest): Result<OfferDto> =
+        write {
+            api.addPhoneOffer(it, productId, request).also { offer -> dao.upsertOffer(offer.toEntity()) }
+        }.also {
+            if (it.isSuccess) {
+                polling.kick()
+                updateWidget()
+            }
+        }
+
     /** The widget shows how many offers are due; a failure there never fails the call. */
     private suspend fun updateWidget() {
         try {
@@ -294,6 +312,20 @@ class WishlistRepository(
             .mapNotNull { offer -> byId[offer.productId]?.let { offer.toPhoneDue(it) } }
             .sortedWith(PHONE_ORDER)
     }
+
+    /** What to search for [productId] and where; null if the product is not in the copy. */
+    suspend fun phoneSearchTarget(productId: Long): PhoneSearchTarget? {
+        val product = dao.observeProducts().first().firstOrNull { it.id == productId } ?: return null
+        val offers = dao.observeOffersOf(productId).first()
+        return PhoneSearchTarget(product.id, product.name, phoneSearchQuery(product.name, product.brand), searchStores(offers))
+    }
+
+    /** The stores of [PHONE_SEARCH_STORES] the product still has no live offer in. */
+    fun observePhoneSearchStores(productId: Long): Flow<List<String>> =
+        dao.observeOffersOf(productId).map { searchStores(it) }
+
+    private fun searchStores(offers: List<WishOfferEntity>) =
+        phoneSearchStoresFor(offers.filter { it.state != OfferState.REJECTED }.map { it.store })
 
     /** The non-rejected offer whose [canonicalOfferUrl] equals that of [url], or null. */
     suspend fun offerForUrl(url: String): WishOfferEntity? {

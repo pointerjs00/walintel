@@ -52,6 +52,7 @@ class ProductScreenTest {
         val opened = mutableListOf<Pair<Long, YearMonth>>()
         val updated = mutableListOf<Long>()
         var addAnswer: Result<Unit> = Result.success(Unit)
+        var searched = 0
 
         val actions = ProductActions(
             addOffer = {
@@ -76,6 +77,7 @@ class ProductScreenTest {
                     state, PaddingValues(), r.actions, onBack = {},
                     onOpenTransaction = { id, month -> r.opened += id to month },
                     onUpdateOffer = { r.updated += it },
+                    onSearchPhone = { r.searched++ },
                 )
             }
         }
@@ -97,6 +99,23 @@ class ProductScreenTest {
         for (store in order) text(store).assertIsDisplayed()
         // The cheapest is the headline: 125,00 € at Outra Loja Exemplo.
         assertTrue(count("125,00 €") >= 2)
+    }
+
+    /** «Procurar no telemóvel» next to «Adicionar outra loja», while there is a search store left. */
+    @Test
+    fun theSearchButtonShowsWithStoresLeftAndOpensTheSearch() {
+        val r = show(sampleProduct().copy(searchStores = listOf("FNAC", "PCDiga")))
+        text("Adicionar outra loja").assertIsDisplayed()
+        text("Procurar no telemóvel").assertIsDisplayed().performClick()
+        assertEquals(1, r.searched)
+    }
+
+    /** Review Focus 5: every search store already there, no button. */
+    @Test
+    fun theSearchButtonIsHiddenWithoutStoresLeft() {
+        show(sampleProduct().copy(searchStores = emptyList()))
+        text("Adicionar outra loja").assertIsDisplayed()
+        compose.onNodeWithText("Procurar no telemóvel").assertDoesNotExist()
     }
 
     @Test

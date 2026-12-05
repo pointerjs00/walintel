@@ -855,6 +855,22 @@
         <item quantity="other">%d falharam</item>
     </plurals>
     <string name="phone_read_nothing">Nada para atualizar</string>
+    <string name="wishlist_phone_search">Procurar no telemóvel</string>
+    <string name="phone_search_title">Procurar noutras lojas</string>
+    <string name="phone_search_progress">%1$s · %2$d de %3$d</string>
+    <string name="phone_search_hint">Toca no produto certo. Quando abrir, eu leio o preço.</string>
+    <string name="phone_search_copied">Pesquisa copiada: %s</string>
+    <string name="phone_search_next">Seguinte</string>
+    <string name="phone_search_card_title">Adicionar esta oferta?</string>
+    <string name="phone_search_card_line">%1$s · %2$s</string>
+    <string name="phone_search_add">Adicionar</string>
+    <string name="phone_search_not_this">Não é este</string>
+    <plurals name="phone_search_added">
+        <item quantity="one">1 loja adicionada</item>
+        <item quantity="other">%d lojas adicionadas</item>
+    </plurals>
+    <string name="phone_search_none_added">Nenhuma loja adicionada</string>
+    <string name="phone_search_all_present">Já tens todas estas lojas</string>
     <string name="wishlist_phone_update">Atualizar</string>
     <plurals name="wishlist_phone_due">
         <item quantity="one">%d preço por confirmar</item>

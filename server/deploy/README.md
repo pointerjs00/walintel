@@ -90,12 +90,16 @@ abre-a no telemóvel.
 
 ## Lojas que bloqueiam o servidor
 
-As ofertas de lojas que bloqueiam o servidor, como a FNAC e a Darty, mostram na app um botão
-**Atualizar**. A página abre dentro da app, o preço é lido no telemóvel e enviado ao servidor.
+As ofertas de lojas que bloqueiam o servidor, como a Worten (que agora também o bloqueia), a FNAC e
+a Darty, mostram na app um botão **Atualizar**. A página abre dentro da app, o preço é lido no
+telemóvel e enviado ao servidor. Para encontrar o produto nessas lojas, usa **Procurar no telemóvel**
+na página do produto.
 
 Uma vez por semana o servidor volta a tentar ler essas ofertas sozinho; se conseguir, deixam de
 precisar do telemóvel.
 
-A app 0.7.0 precisa do servidor 0.7.0: atualiza o servidor primeiro, como na secção 4. Com um
-servidor antigo, **Atualizar preços** não abre nenhuma página e mostra «Versão do servidor
-incompatível — atualiza o servidor».
+A app 0.8.0 precisa do servidor 0.8.0: atualiza o servidor primeiro, como na secção 4. Com um
+servidor antigo, **Atualizar preços** e **Procurar no telemóvel** não abrem nenhuma página e
+mostram «Versão do servidor incompatível — atualiza o servidor». Ao contrário, enquanto o telemóvel
+não for atualizado, a app 0.7.0 com o servidor 0.8.0 mostra «Versão do servidor incompatível —
+atualiza a app» em **Atualizar preços** e em **Testar ligação**.

@@ -132,6 +132,15 @@ class WishlistApi(
             json.decodeFromString<OfferDto>(it)
         }
 
+    /**
+     * 201 a new offer, 200 the one already there; 404 gone; 422 "Esta página é de outro produto";
+     * 409 "Já disseste que esta oferta não é o mesmo produto" (both [ApiError.Http]).
+     */
+    suspend fun addPhoneOffer(config: ServerConfig, productId: Long, request: PhoneReadRequest): OfferDto =
+        call(config, "POST", "products/$productId/offers/phone", body = json.encodeToString(request)) {
+            json.decodeFromString<OfferDto>(it)
+        }
+
     suspend fun events(config: ServerConfig, since: Long? = null): List<EventDto> =
         call(config, "GET", "events", query = since?.let { "since" to it.toString() }) {
             json.decodeFromString<List<EventDto>>(it)

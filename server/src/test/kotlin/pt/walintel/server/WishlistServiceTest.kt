@@ -272,6 +272,123 @@ class WishlistServiceTest {
         assertFailsWith<NoSuchElementException> { s.recordPhoneRead(9999, PhoneReadRequest(o.url, 100)) }
     }
 
+    private val fnacUrl = "https://www.fnac.pt/teclado-exemplo-k1/a123"
+
+    private suspend fun TestScope.productWithOrigin(): Pair<WishlistService, ProductDto> {
+        web.pages[origin] = page("39.99", gtinA)
+        val s = service()
+        val p = s.addProduct(AddProductRequest(listId(), origin))
+        advanceUntilIdle()
+        return s to p
+    }
+
+    @Test
+    fun addPhoneOfferCreatesConfirmedPhoneOfferWithPricePoint() = runTest {
+        val (s, p) = productWithOrigin()
+        val r = assertIs<PhoneOfferResult.Created>(
+            s.addPhoneOffer(p.id, PhoneReadRequest(fnacUrl, 3499, name = "Teclado Exemplo K1", gtin = gtinA)),
+        )
+        assertEquals(OfferState.CONFIRMED, r.offer.state)
+        assertEquals(ReadMode.PHONE, r.offer.mode)
+        assertEquals("FNAC", r.offer.store)
+        assertEquals(3499L, r.offer.priceCents)
+        assertEquals(1, store.priceTimes(r.offer.id).size)
+        assertEquals(2, offers(p.id).size)
+    }
+
+    @Test
+    fun addPhoneOfferOfAnotherProductCreatesNothing() = runTest {
+        val (s, p) = productWithOrigin()
+        assertIs<PhoneOfferResult.DifferentProduct>(s.addPhoneOffer(p.id, PhoneReadRequest(fnacUrl, 3499, gtin = gtinB)))
+        assertEquals(1, offers(p.id).size)
+    }
+
+    @Test
+    fun addPhoneOfferForExistingCanonicalUrlRecordsReadWithoutDuplicating() = runTest {
+        val (s, p) = productWithOrigin()
+        val own = s.addPhoneOffer(p.id, PhoneReadRequest(fnacUrl, 3499, name = "Teclado Exemplo K1")) as PhoneOfferResult.Created
+        clock.plus(Duration.ofHours(1))
+        val r = assertIs<PhoneOfferResult.Updated>(
+            s.addPhoneOffer(p.id, PhoneReadRequest("$fnacUrl?utm_source=x", 3299, name = "Teclado Exemplo K1")),
+        )
+        assertEquals(own.offer.id, r.offer.id)
+        assertEquals(3299L, r.offer.priceCents)
+        assertEquals(ReadMode.PHONE, r.offer.mode)
+        assertEquals(2, offers(p.id).size)
+    }
+
+    @Test
+    fun addPhoneOfferConfirmsAnExistingProposedOffer() = runTest {
+        val (s, p) = productWithOrigin()
+        val proposed = store.upsertOffer(p.id, fnacUrl, "FNAC", pt.walintel.core.wishlist.OfferSource.ADAPTER, OfferState.PROPOSED)!!
+        val r = assertIs<PhoneOfferResult.Updated>(
+            s.addPhoneOffer(p.id, PhoneReadRequest(fnacUrl, 1999, name = "Teclado Exemplo K1")),
+        )
+        assertEquals(proposed.id, r.offer.id)
+        assertEquals(OfferState.CONFIRMED, r.offer.state)
+        val confirmed = offers(p.id).filter { it.state == OfferState.CONFIRMED && it.priceCents != null }
+        assertEquals(proposed.id, confirmed.minByOrNull { it.priceCents!! }!!.id)
+        assertEquals(1999L, store.watch(p.id).referenceCents)
+    }
+
+    @Test
+    fun addPhoneOfferForRejectedOfferIsRejected() = runTest {
+        val (s, p) = productWithOrigin()
+        val o = (s.addPhoneOffer(p.id, PhoneReadRequest(fnacUrl, 3499)) as PhoneOfferResult.Created).offer
+        s.reject(o.id)
+        assertIs<PhoneOfferResult.Rejected>(s.addPhoneOffer(p.id, PhoneReadRequest(fnacUrl, 3000)))
+        assertEquals(3499L, offers(p.id).first { it.id == o.id }.priceCents)
+    }
+
+    @Test
+    fun addPhoneOfferValidatesPriceUrlAndProduct() = runTest {
+        val (s, p) = productWithOrigin()
+        assertFailsWith<IllegalArgumentException> { s.addPhoneOffer(p.id, PhoneReadRequest(fnacUrl, 0)) }
+        assertFailsWith<IllegalArgumentException> { s.addPhoneOffer(p.id, PhoneReadRequest("não é um link", 100)) }
+        assertFailsWith<NoSuchElementException> { s.addPhoneOffer(9999, PhoneReadRequest(fnacUrl, 100)) }
+    }
+
+    @Test
+    fun refreshProductDoesNotReadAnOfferCreatedFromThePhone() = runTest {
+        val (s, p) = productWithOrigin()
+        s.addPhoneOffer(p.id, PhoneReadRequest(fnacUrl, 3499, name = "Teclado Exemplo K1"))
+        web.pages[fnacUrl] = page("20.00", gtinA)
+        s.refreshProduct(p.id)
+        assertTrue(fnacUrl !in web.fetched)
+        assertEquals(3499L, offers(p.id).first { it.url == fnacUrl }.priceCents)
+    }
+
+    /** Uma oferta criada no telemóvel nunca foi tentada pelo servidor: a próxima ronda sonda-a uma vez. */
+    @Test
+    fun anOfferCreatedFromThePhoneIsProbedOnceAndAFailureKeepsPhoneAndPrice() = runTest {
+        val (s, p) = productWithOrigin()
+        s.addPhoneOffer(p.id, PhoneReadRequest(fnacUrl, 3499, name = "Teclado Exemplo K1"))
+        val before = offers(p.id).first { it.url == fnacUrl }
+        // Sem página: a loja bloqueia o servidor.
+        s.refreshDue()
+        assertEquals(1, web.fetched.count { it == fnacUrl })
+        val after = offers(p.id).first { it.url == fnacUrl }
+        assertEquals(before, after)
+        assertEquals(ReadMode.PHONE, after.mode)
+        assertEquals(3499L, after.priceCents)
+        // Só uma: a sonda seguinte é daqui a uma semana.
+        clock.plus(Duration.ofDays(1))
+        s.refreshDue()
+        assertEquals(1, web.fetched.count { it == fnacUrl })
+    }
+
+    @Test
+    fun anOfferCreatedFromThePhoneWhoseProbeWorksIsReadByTheServer() = runTest {
+        val (s, p) = productWithOrigin()
+        s.addPhoneOffer(p.id, PhoneReadRequest(fnacUrl, 3499, name = "Teclado Exemplo K1"))
+        web.pages[fnacUrl] = page("20.00", gtinA)
+        s.refreshDue()
+        assertEquals(1, web.fetched.count { it == fnacUrl })
+        val after = offers(p.id).first { it.url == fnacUrl }
+        assertEquals(ReadMode.HTTP, after.mode)
+        assertEquals(2000L, after.priceCents)
+    }
+
     @Test
     fun phoneOffersAreNotReadByTheServerWithinAWeek() = runTest {
         val (s, p, o) = failingOffer()

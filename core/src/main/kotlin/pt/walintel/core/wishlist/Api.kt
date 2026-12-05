@@ -2,7 +2,7 @@ package pt.walintel.core.wishlist
 
 import kotlinx.serialization.Serializable
 
-const val API_VERSION = 2
+const val API_VERSION = 3
 
 @Serializable enum class ProductStatus { WANT, BOUGHT, GAVE_UP }
 @Serializable enum class OfferState { CONFIRMED, PROPOSED, REJECTED }

@@ -140,7 +140,7 @@ class ApiTest {
         assertEquals(HttpStatusCode.OK, r.status)
         val info = ApiJson.decodeFromString<InfoDto>(r.bodyAsText())
         assertEquals(API_VERSION, info.apiVersion)
-        assertEquals(2, info.apiVersion)
+        assertEquals(3, info.apiVersion)
         assertEquals("9.9.9", info.version)
     }
 
@@ -289,6 +289,36 @@ class ApiTest {
         assertTrue(other.bodyAsText().contains("Esta página é de outro produto"))
         assertEquals(HttpStatusCode.BadRequest, c.call("POST", path, ApiJson.encodeToString(PhoneReadRequest(offer.url, 0))).status)
         assertEquals(HttpStatusCode.Unauthorized, c.call("POST", path, ApiJson.encodeToString(PhoneReadRequest(offer.url, 100)), auth = null).status)
+    }
+
+    @Test
+    fun phoneOfferEndpoint() = api { c ->
+        val list = c.newList()
+        val p = c.addProduct(list.id)
+        c.waitDone(p.id)
+        val path = "/products/${p.id}/offers/phone"
+        val url = "https://www.fnac.pt/teclado-exemplo-k1/a123"
+        fun body(u: String, cents: Long, gtin: String? = null) = ApiJson.encodeToString(PhoneReadRequest(u, cents, name = "Teclado Exemplo K1", gtin = gtin))
+        val created = c.call("POST", path, body(url, 8_000))
+        assertEquals(HttpStatusCode.Created, created.status)
+        val dto = ApiJson.decodeFromString<OfferDto>(created.bodyAsText())
+        assertEquals(ReadMode.PHONE, dto.mode)
+        assertEquals("FNAC", dto.store)
+        val again = c.call("POST", path, body("$url?utm_source=x", 7_500))
+        assertEquals(HttpStatusCode.OK, again.status)
+        assertEquals(dto.id, ApiJson.decodeFromString<OfferDto>(again.bodyAsText()).id)
+        assertEquals(2, c.wishlist().offers.size)
+
+        val other = c.call("POST", path, body("https://www.worten.pt/produtos/x", 7_000, gtin = "5901234123457"))
+        assertEquals(HttpStatusCode.UnprocessableEntity, other.status)
+        assertTrue(other.bodyAsText().contains("Esta página é de outro produto"))
+        c.call("POST", "/offers/${dto.id}/reject")
+        val rej = c.call("POST", path, body(url, 7_000))
+        assertEquals(HttpStatusCode.Conflict, rej.status)
+        assertTrue(rej.bodyAsText().contains("Já disseste que esta oferta não é o mesmo produto"))
+        assertEquals(HttpStatusCode.BadRequest, c.call("POST", path, body(url, 0)).status)
+        assertEquals(HttpStatusCode.NotFound, c.call("POST", "/products/9999/offers/phone", body(url, 100)).status)
+        assertEquals(HttpStatusCode.Unauthorized, c.call("POST", path, body(url, 100), auth = null).status)
     }
 
     @Test
