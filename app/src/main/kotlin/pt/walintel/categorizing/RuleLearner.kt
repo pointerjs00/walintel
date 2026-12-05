@@ -7,12 +7,14 @@ import pt.walintel.core.rules.RuleSpec
 import pt.walintel.core.rules.RuleSuggestion
 import pt.walintel.core.rules.categoryFor
 import pt.walintel.core.rules.matches
+import pt.walintel.core.rules.ruleFor
 import pt.walintel.core.rules.sortedForMatching
 import pt.walintel.core.rules.suggestRule
 import pt.walintel.core.statement.ParsedDescription
 import pt.walintel.core.text.normalize
 import pt.walintel.data.RuleRepository
 import pt.walintel.data.SQL_CHUNK
+import pt.walintel.data.toSpec
 import pt.walintel.data.db.RuleEntity
 import pt.walintel.data.db.TransactionEntity
 import pt.walintel.data.db.WalIntelDatabase
@@ -244,6 +246,18 @@ fun matchCounts(rules: List<RuleSpec>, movements: List<TransactionEntity>): Map<
         }
     }
     return counts
+}
+
+/**
+ * The rule that gives [tx] its category, picked from [rules] as [RuleLearner.reapplyRules] picks
+ * it. Null when the category was chosen by hand, when [tx] has none, or when the rule that matches
+ * now gives another category (the rules changed and were not reapplied yet).
+ */
+fun ruleOf(tx: TransactionEntity, rules: List<RuleEntity>): RuleEntity? {
+    val categoryId = tx.categoryId
+    if (tx.categoryManual || categoryId == null) return null
+    val spec = ruleFor(tx.parsed(), normalize(tx.description), rules.map { it.toSpec() }) ?: return null
+    return rules.firstOrNull { it.id == spec.id }?.takeIf { it.categoryId == categoryId }
 }
 
 /**

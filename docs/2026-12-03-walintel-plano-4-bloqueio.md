@@ -131,4 +131,6 @@ Branch `plano-4-bloqueio`, no worktree `.claude/worktrees/plano-3-contas` (por c
   - Recentes nas APIs 28–32 (o spec aceita);
   - sem texto de erro se o bloqueio de ecrã for removido com o ecrã de bloqueio aberto;
   - nenhum teste ao nível da activity da rotação.
-- [ ] Publicar a 0.4.0: pedir autorização ao utilizador primeiro.
+- [x] Publicada a 0.4.0 com autorização do utilizador: commit único db1a8c0 na main, release
+  v0.4.0 com o APK (SHA-256 b2a45178…45fc, certificado verificado).
+- Próximo passo: rever o design e a navegação da app com o utilizador, antes da wishlist.

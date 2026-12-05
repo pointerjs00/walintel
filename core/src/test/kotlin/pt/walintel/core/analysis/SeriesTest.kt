@@ -220,6 +220,30 @@ class SeriesTest {
     }
 
     @Test
+    fun `category daily cumulative ignores other categories`() {
+        val ms = listOf(exp(d(2026, 11, 1), -1000, 1), exp(d(2026, 11, 1), -500, 2), exp(d(2026, 11, 3), -200, 1))
+        val c = categoryDailyCumulative(ms, 1, nov)
+        assertEquals(30, c.size)
+        assertEquals(listOf(1000L, 1000L, 1200L, 1200L), c.take(4))
+        assertEquals(1200L, c.last())
+    }
+
+    @Test
+    fun `merchant monthly fills empty months and groups by key`() {
+        val ms = listOf(
+            mv(d(2026, 9, 5), -700, 1, CategoryType.EXPENSE, merchant = "LOJA EXEMPLO"),
+            mv(d(2026, 11, 2), -300, 1, CategoryType.EXPENSE, merchant = "LOJA EXEMPLO"),
+            mv(d(2026, 11, 9), -450, 1, CategoryType.EXPENSE, merchant = "LOJA EXEMPLO"),
+            mv(d(2026, 11, 9), -999, 1, CategoryType.EXPENSE, merchant = "OUTRA"),
+        )
+        val h = merchantMonthly(ms, "M:LOJA EXEMPLO", nov)
+        assertEquals(6, h.size)
+        assertEquals(YearMonth.of(2026, 6), h.first().month)
+        assertEquals(nov, h.last().month)
+        assertEquals(listOf(0L, 0L, 0L, 700L, 0L, 750L), h.map { it.cents })
+    }
+
+    @Test
     fun `monthly history fills empty months`() {
         val ms = listOf(exp(d(2026, 9, 5), -700), mv(d(2026, 11, 5), 9000, 9, CategoryType.INCOME))
         val h = monthlyHistory(ms, nov)

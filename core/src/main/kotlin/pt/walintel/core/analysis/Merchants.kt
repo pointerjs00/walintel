@@ -19,6 +19,10 @@ fun topMerchants(ms: List<Movement>, month: YearMonth, n: Int = 5): List<Merchan
         .sortedWith(compareByDescending<MerchantTotal> { it.totalCents }.thenBy { it.key })
         .take(n)
 
+/** [topMerchants] over the movements of category [categoryId] only. */
+fun topMerchantsIn(ms: List<Movement>, categoryId: Long, month: YearMonth, n: Int = 3): List<MerchantTotal> =
+    topMerchants(ms.filter { it.categoryId == categoryId }, month, n)
+
 data class SmallSpends(val count: Int, val totalCents: Long, val annualProjectionCents: Long?)
 
 private fun smallTotal(ms: List<Movement>, limitCents: Long): Pair<Int, Long> {

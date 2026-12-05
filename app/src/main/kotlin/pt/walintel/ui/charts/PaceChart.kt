@@ -34,10 +34,19 @@ import kotlin.math.min
  * up to [day], ending in a dot; the whole previous month is the faded dashed line. Without
  * [previous] (not enough history) only the current line is drawn. The scale starts at the lowest
  * value or 0, so a negative total (more came back than went out) sits below the zero baseline.
- * Reads as one node with the numbers of [day].
+ * Reads as one node with the numbers of [day]. Optionally [reference] draws a horizontal dashed
+ * line (a budget or an average) and [projection] a dashed line from the last day to the end of
+ * the month; both enter the scale.
  */
 @Composable
-fun PaceChart(current: List<Long>, previous: List<Long>?, day: Int, modifier: Modifier = Modifier) {
+fun PaceChart(
+    current: List<Long>,
+    previous: List<Long>?,
+    day: Int,
+    modifier: Modifier = Modifier,
+    reference: Long? = null,
+    projection: Long? = null,
+) {
     val shown = day.coerceIn(0, current.size)
     val comparison = previous?.takeIf { it.isNotEmpty() }
     val description = when {
@@ -52,8 +61,9 @@ fun PaceChart(current: List<Long>, previous: List<Long>?, day: Int, modifier: Mo
     }
     val drawn = current.take(shown)
     val days = max(current.size, comparison?.size ?: 0)
-    val high = max(max(drawn.maxOrNull() ?: 0L, comparison?.maxOrNull() ?: 0L), 0L)
-    val low = min(min(drawn.minOrNull() ?: 0L, comparison?.minOrNull() ?: 0L), 0L)
+    val extra = listOfNotNull(reference, projection)
+    val high = max(max(max(drawn.maxOrNull() ?: 0L, comparison?.maxOrNull() ?: 0L), extra.maxOrNull() ?: 0L), 0L)
+    val low = min(min(min(drawn.minOrNull() ?: 0L, comparison?.minOrNull() ?: 0L), extra.minOrNull() ?: 0L), 0L)
 
     val colors = MaterialTheme.colorScheme
     val brand = WalTheme.colors.brand
@@ -92,14 +102,22 @@ fun PaceChart(current: List<Long>, previous: List<Long>?, day: Int, modifier: Mo
                 val zeroY = y(0)
                 val end = if (shown > 0) Offset(x(shown - 1), y(drawn.last())) else null
                 val faded = muted.copy(alpha = 0.55f)
+                val referenceY = reference?.let { y(it) }
+                val projectionLine = if (projection != null && shown > 0 && days > 1) {
+                    Path().apply { moveTo(x(shown - 1), y(drawn.last())); lineTo(x(days - 1), y(projection)) }
+                } else {
+                    null
+                }
                 val ringRadius = 6.dp.toPx()
                 val dotRadius = 4.dp.toPx()
                 onDrawBehind {
                     drawBaseline(baseline, zeroY)
+                    referenceY?.let { drawLine(muted, Offset(left, it), Offset(right, it), strokeWidth = 1.5.dp.toPx(), pathEffect = dashes(2.dp.toPx(), 4.dp.toPx())) }
                     val p = progress.value.coerceIn(0f, 1f)
                     val reveal = left + (size.width - left) * p
                     clipRect(right = reveal) {
                         previousLine?.let { drawPath(it, faded, style = dashed) }
+                        projectionLine?.let { drawPath(it, colors.primary.copy(alpha = 0.7f), style = dashed) }
                         currentLine?.let { drawPath(it, brand, style = solid) }
                     }
                     // The dot shows once the line has reached it.

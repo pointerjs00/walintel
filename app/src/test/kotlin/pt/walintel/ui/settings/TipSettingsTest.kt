@@ -55,12 +55,17 @@ import pt.walintel.data.testCategory
 import pt.walintel.data.testTransaction
 import pt.walintel.ui.analysis.AnalysisDestination
 import pt.walintel.ui.analysis.AnalysisNavigation
+import pt.walintel.ui.analysis.AnalysisPageDestination
+import pt.walintel.ui.analysis.AnalysisPageNavigation
+import pt.walintel.ui.navigation.AnalysisPage
+import pt.walintel.ui.navigation.AnalysisPageRoute
 import pt.walintel.ui.analysis.AnalysisViewModel
 import pt.walintel.ui.components.EuroSheetTags
 import pt.walintel.ui.home.analysisRepository
 import pt.walintel.ui.theme.WalIntelTheme
 import pt.walintel.update.memorySettings
 import java.time.LocalDate
+import java.time.YearMonth
 import kotlin.test.assertEquals
 
 /**
@@ -99,7 +104,8 @@ class TipSettingsTest {
      * Análise over the same settings: a budget gone over (a tip) and two small purchases of 4,00 €
      * and 2,50 €.
      */
-    private fun startAnalysis() {
+    /** Análise over the real view model; with a [page], that page of it (the small spends are on «Gastos»). */
+    private fun startAnalysis(page: AnalysisPage? = null) {
         runBlocking {
             val food = db.categoryDao().insertAll(listOf(testCategory("Comida").copy(type = CategoryType.EXPENSE))).single()
             db.transactionDao().insertAll(
@@ -121,16 +127,23 @@ class TipSettingsTest {
             ),
         )
         val navigation = AnalysisNavigation(
-            openSettings = {}, openTransactions = { _, _ -> }, openCategory = { _, _ -> }, month = { null }, onMonthChange = {},
+            openTransactions = { _, _ -> }, openCategory = { _, _ -> }, month = { null }, onMonthChange = {},
         )
         compose.setContent {
-            WalIntelTheme { AnalysisDestination(PaddingValues(), navigation, onImport = {}, viewModel = analysis, recapCard = {}) }
+            WalIntelTheme {
+                if (page == null) {
+                    AnalysisDestination(PaddingValues(), navigation, onImport = {}, viewModel = analysis, recapCard = {})
+                } else {
+                    val pageNavigation = AnalysisPageNavigation(onBack = {}, openTransactions = { _, _ -> }, openCategory = { _, _ -> })
+                    AnalysisPageDestination(AnalysisPageRoute(page, YearMonth.of(2026, 11)), PaddingValues(), pageNavigation, analysis)
+                }
+            }
         }
     }
 
     @Test
     fun loweringTheSmallSpendTo3EurosChangesTheSectionInAnalise() {
-        startAnalysis()
+        startAnalysis(AnalysisPage.SPENDING)
         waitForText("Compras até 5,00 €")
         waitForText("2 compras")
 

@@ -25,6 +25,7 @@ import org.robolectric.annotation.Config
 import pt.walintel.analysis.AnalysisRepository
 import pt.walintel.analysis.BudgetProgress
 import pt.walintel.data.BudgetRepository
+import pt.walintel.core.rules.CategoryType
 import pt.walintel.data.CategoryRepository
 import pt.walintel.data.TestDatabase
 import pt.walintel.data.TransactionRepository
@@ -48,6 +49,7 @@ import pt.walintel.ui.navigation.CategoryDetailRoute
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -84,9 +86,13 @@ class CategoryDetailViewModelTest {
         CategoryRepository(db).observeAll().first().single { it.name == "Supermercado" }.id
     }
 
-    private fun viewModel(categoryId: Long, analysis: AnalysisRepository = analysisRepository(db, appScope)) = store.own(
+    private fun viewModel(
+        categoryId: Long,
+        analysis: AnalysisRepository = analysisRepository(db, appScope),
+        month: YearMonth = November,
+    ) = store.own(
         CategoryDetailViewModel(
-            CategoryDetailRoute(categoryId, November),
+            CategoryDetailRoute(categoryId, month),
             TransactionRepository(db),
             CategoryRepository(db),
             analysis,
@@ -219,6 +225,86 @@ class CategoryDetailViewModelTest {
             val state = awaitState { it.loaded }
             assertTrue(state.failed)
             assertNull(state.category)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    private val december = YearMonth.of(2026, 12)
+
+    /** A purchase in the category on [day] of December 2026 (31 days). */
+    private fun spendInDecember(categoryId: Long, day: Int, cents: Long) = runBlocking {
+        db.transactionDao().insertAll(
+            listOf(
+                testTransaction(
+                    description = "COMPRA CONTINENTE $day",
+                    merchant = "CONTINENTE",
+                    amountCents = -cents,
+                    bookingDate = LocalDate.of(2026, 12, day),
+                    categoryId = categoryId,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun theCurrentMonthProjectsTheMonthEndAndSaysWhatIsLeftPerDay() = runTest {
+        val groceries = groceriesId()
+        // 120 € by day 10 of a 31-day month: 120 / 10 * 31 = 372 €; 80 € left over 21 days.
+        spendInDecember(groceries, 10, 12_000)
+        BudgetRepository(db.budgetDao()).set(groceries, 20_000)
+        viewModel(groceries, month = december).state.test {
+            val state = awaitState { it.loaded && it.budget != null && it.projectionCents != null }
+            assertEquals(10, state.day)
+            assertEquals(37_200L, state.projectionCents)
+            assertEquals(381L, state.perDayLeftCents)
+            assertEquals(31, state.daily.size)
+            assertEquals(12_000L, state.daily[9])
+            assertEquals(1, state.merchants.size)
+            assertEquals(12_000L, state.merchants.single().totalCents)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun beforeDay5ThereIsNoProjection() = runTest {
+        val groceries = groceriesId()
+        spendInDecember(groceries, 3, 3_000)
+        viewModel(groceries, month = december).state.test {
+            val state = awaitState { it.loaded && it.category != null && it.day == 3 }
+            assertNull(state.projectionCents)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun aPastMonthHasNeitherProjectionNorPerDayAndShowsTheWholeMonth() = runTest {
+        val groceries = groceriesId()
+        spendInDecember(groceries, 10, 12_000)
+        BudgetRepository(db.budgetDao()).set(groceries, 5_000)
+        viewModel(groceries).state.test {
+            val state = awaitState { it.loaded && it.budget != null && it.daily.isNotEmpty() }
+            assertNull(state.projectionCents)
+            assertNull(state.perDayLeftCents)
+            assertEquals(30, state.day)
+            assertEquals(30, state.daily.size)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun anIncomeCategoryHasNoBudgetProjectionOrPace() = runTest {
+        val income = runBlocking {
+            CategoryRepository(db).observeAll().first().first { it.type == CategoryType.INCOME }.id
+        }
+        spendInDecember(income, 10, 12_000)
+        viewModel(income, month = december).state.test {
+            val state = awaitState { it.loaded && it.category != null && it.movements.isNotEmpty() }
+            assertNull(state.budget)
+            assertNull(state.projectionCents)
+            assertNull(state.perDayLeftCents)
+            assertNull(state.averageCents)
+            assertTrue(state.daily.isEmpty())
+            assertTrue(state.merchants.isEmpty())
             cancelAndIgnoreRemainingEvents()
         }
     }

@@ -8,7 +8,10 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
@@ -16,6 +19,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -210,6 +214,15 @@ class TransactionsScreenTest {
     }
 
     @Test
+    fun theHeaderOffersAnImportIconButton() {
+        seed()
+        start()
+        waitFor("Pingo Doce M")
+        compose.onNodeWithContentDescription("Importar extrato").assertIsDisplayed()
+        compose.onNodeWithText("Importar").assertDoesNotExist()
+    }
+
+    @Test
     fun tappingAMovementOpensItsDetail() {
         seed()
         start()
@@ -219,7 +232,8 @@ class TransactionsScreenTest {
 
         waitFor("Descrição original")
         compose.onNodeWithText("COMPRA TASCA DO BAIRRO").assertIsDisplayed()
-        compose.onNodeWithText("Compras").assertIsDisplayed()
+        compose.onNodeWithText("Mais detalhes").performScrollTo().performClick()
+        compose.onNodeWithText("Compras").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -262,6 +276,11 @@ class TransactionsScreenTest {
 
     private fun count(text: String) = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().size
 
+    /** The account filter chip: «Cartão refeição» outside a movement row (rows carry a description). */
+    private val accountChip = hasText("Cartão refeição") and hasClickAction() and SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription)
+
+    private fun chipCount() = compose.onAllNodes(accountChip).fetchSemanticsNodes().size
+
     @Test
     fun cardRowShowsIndicator() {
         seedWithCard()
@@ -269,7 +288,7 @@ class TransactionsScreenTest {
         waitFor("Cantina Exemplo")
 
         // Only the card's row has the indicator.
-        val indicators = compose.onAllNodes(hasContentDescription("Cartão refeição"), useUnmergedTree = true)
+        val indicators = compose.onAllNodes(hasText("Cartão refeição"), useUnmergedTree = true)
         settle { indicators.fetchSemanticsNodes().size == 1 }
         compose.onNodeWithContentDescription("Cantina Exemplo", substring = true).assertIsDisplayed()
     }
@@ -283,17 +302,17 @@ class TransactionsScreenTest {
         compose.onNodeWithText("Conta").performClick()
         compose.onNodeWithText("Todas").assertIsDisplayed()
         compose.onNodeWithText("Conta à ordem").assertIsDisplayed()
-        compose.onNodeWithText("Cartão refeição").performClick()
+        compose.onNode(hasText("Cartão refeição") and hasAnyAncestor(isDialog())).performClick()
 
         // Only the card's movements, and a chip that says so.
-        settle { count("Pingo Doce M") == 0 && count("Cartão refeição") == 1 }
+        settle { count("Pingo Doce M") == 0 && chipCount() == 1 }
         compose.onNodeWithText("Cantina Exemplo").assertIsDisplayed()
         // At the start of the chips, scrolled away from the account's chip.
         compose.onNodeWithText("Limpar filtros").assertExists()
 
-        compose.onNodeWithText("Cartão refeição").performClick()
+        compose.onNode(accountChip).performClick()
 
-        settle { count("Pingo Doce M") == 1 && count("Cartão refeição") == 0 }
+        settle { count("Pingo Doce M") == 1 && chipCount() == 0 }
         compose.onNodeWithText("Conta").assertIsDisplayed()
         compose.onNodeWithText("Limpar filtros").assertDoesNotExist()
     }

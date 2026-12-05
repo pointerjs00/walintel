@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.shareIn
+import pt.walintel.core.analysis.MerchantTotal
 import pt.walintel.core.analysis.MonthTotal
 import pt.walintel.core.analysis.Movement
 import pt.walintel.core.analysis.PersonBalance
@@ -21,6 +22,7 @@ import pt.walintel.core.analysis.PersonItem
 import pt.walintel.core.analysis.RecurringState
 import pt.walintel.core.analysis.bettingBalance
 import pt.walintel.core.analysis.categoryAverages
+import pt.walintel.core.analysis.categoryDailyCumulative
 import pt.walintel.core.analysis.categoryHistory
 import pt.walintel.core.analysis.dailyCumulativeSpend
 import pt.walintel.core.analysis.dailySpend
@@ -35,6 +37,7 @@ import pt.walintel.core.analysis.pace
 import pt.walintel.core.analysis.personBalances
 import pt.walintel.core.analysis.smallSpends
 import pt.walintel.core.analysis.topMerchants
+import pt.walintel.core.analysis.topMerchantsIn
 import pt.walintel.core.analysis.weekdayPattern
 import pt.walintel.core.importing.runningBalances
 import pt.walintel.core.rules.CategoryType
@@ -63,6 +66,22 @@ import java.time.YearMonth
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** How many merchants «Onde mais gastas» lists. */
+private const val CATEGORY_MERCHANTS = 3
+
+/**
+ * What one category's pace needs of a month: [lastDay] the date of the month's last movement
+ * (any account; null without), [daily] and [previousDaily] the category's cumulative spend per
+ * day (null for the previous month when it is not comparable or the category spent nothing in
+ * it), [merchants] its top ones.
+ */
+data class CategoryPace(
+    val lastDay: LocalDate?,
+    val daily: List<Long>,
+    val previousDaily: List<Long>?,
+    val merchants: List<MerchantTotal>,
+)
 
 private const val HISTORY_MONTHS = 6
 
@@ -199,6 +218,32 @@ class AnalysisRepository internal constructor(
             result.mapCatching { inputs ->
                 val categories = inputs.categories.associateBy { it.id }
                 categoryHistory(inputs.transactions.toMovements(categories), categoryId, endMonth, HISTORY_MONTHS)
+            }.onFailure { if (result.isSuccess) onError(it) }
+        }
+        .flowOn(computeDispatcher)
+        .distinctUntilChanged()
+
+    /**
+     * The pace of category [categoryId] in [month] (see [CategoryPace]), from the same shared
+     * inputs; failures come as a failed [Result], like [observe]. Not shared: only the category's
+     * detail asks for it.
+     */
+    fun observeCategoryPace(categoryId: Long, month: YearMonth): Flow<Result<CategoryPace>> = inputs
+        .conflate()
+        .map { result ->
+            result.mapCatching { inputs ->
+                val categories = inputs.categories.associateBy { it.id }
+                val ms = inputs.transactions.toMovements(categories)
+                val all = inputs.transactions.map { it.toMovement(categories) }
+                val previous = month.minusMonths(1)
+                val previousDaily = categoryDailyCumulative(ms, categoryId, previous)
+                CategoryPace(
+                    lastDay = all.filter { YearMonth.from(it.date) == month }.maxOfOrNull { it.date },
+                    daily = categoryDailyCumulative(ms, categoryId, month),
+                    // Only against a whole previous month in which the category spent something.
+                    previousDaily = previousDaily.takeIf { isComparable(all, previous) && it.any { v -> v != 0L } },
+                    merchants = topMerchantsIn(ms, categoryId, month, CATEGORY_MERCHANTS),
+                )
             }.onFailure { if (result.isSuccess) onError(it) }
         }
         .flowOn(computeDispatcher)

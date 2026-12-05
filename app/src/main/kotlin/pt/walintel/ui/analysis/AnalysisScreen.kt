@@ -1,6 +1,7 @@
 package pt.walintel.ui.analysis
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -9,6 +10,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -18,25 +23,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pt.walintel.analysis.MonthAnalysis
-import pt.walintel.analysis.toLinkFilter
 import pt.walintel.core.analysis.RecurringState
-import pt.walintel.core.statement.Account
+import pt.walintel.ui.navigation.AnalysisPage
 import pt.walintel.data.TransactionFilter
 import pt.walintel.platform.rememberXlsxPicker
+import pt.walintel.R
+import pt.walintel.ui.components.EntryTile
 import pt.walintel.ui.components.entrance
 import pt.walintel.ui.home.AnalysisFailed
 import pt.walintel.ui.home.EmptyMonth
@@ -45,6 +55,8 @@ import pt.walintel.ui.home.NoData
 import pt.walintel.ui.home.TopFade
 import pt.walintel.ui.home.fadeTop
 import pt.walintel.ui.recap.RecapPermissionCard
+import pt.walintel.ui.tips.TipSpotlight
+import pt.walintel.ui.tips.rememberHiddenTips
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -56,12 +68,12 @@ import java.time.YearMonth
  */
 @Immutable
 class AnalysisNavigation(
-    val openSettings: () -> Unit,
     val openTransactions: (filter: TransactionFilter, focusDay: LocalDate?) -> Unit,
     val openCategory: (categoryId: Long, month: YearMonth) -> Unit,
     val month: () -> YearMonth? = { null },
     val onMonthChange: (YearMonth?) -> Unit = {},
     val openRecap: (YearMonth) -> Unit = {},
+    val openPage: (AnalysisPage, YearMonth) -> Unit = { _, _ -> },
 )
 
 /**
@@ -89,10 +101,10 @@ fun AnalysisDestination(
             viewModel.showMonth(month)
             navigation.onMonthChange(month.takeIf { it != state.lastMonth })
         },
-        onOpenSettings = navigation.openSettings,
         onImport = onImport,
         onOpenTransactions = navigation.openTransactions,
         onOpenCategory = navigation.openCategory,
+        onOpenPage = { page -> state.month?.let { navigation.openPage(page, it) } },
         onRecurringState = viewModel::setRecurringState,
         onDismissTip = viewModel::dismissTip,
         onOpenRecap = navigation.openRecap,
@@ -114,7 +126,7 @@ internal class SectionActions(
 /**
  * Análise: the month header with its arrows over the month's sections, each in its own card and
  * left out when it has nothing to show. The content scrolls and applies [contentPadding] inside,
- * so it scrolls behind the floating bar. Without data it shows Início's empty state. [recapCard]
+ * so it clears the bar. Without data it shows Início's empty state. [recapCard]
  * (the offer of the month recap) comes first, when it has anything to show; a month before the
  * latest one then offers its recap ([onOpenRecap]).
  */
@@ -123,7 +135,6 @@ fun AnalysisScreen(
     state: AnalysisUiState,
     contentPadding: PaddingValues,
     onShowMonth: (YearMonth) -> Unit,
-    onOpenSettings: () -> Unit,
     onImport: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenTransactions: (TransactionFilter, LocalDate?) -> Unit = { _, _ -> },
@@ -131,6 +142,7 @@ fun AnalysisScreen(
     onRecurringState: (key: String, state: RecurringState) -> Unit = { _, _ -> },
     onDismissTip: (key: String) -> Unit = {},
     onOpenRecap: (YearMonth) -> Unit = {},
+    onOpenPage: (AnalysisPage) -> Unit = {},
     recapCard: @Composable (Modifier) -> Unit = {},
 ) {
     val direction = LocalLayoutDirection.current
@@ -151,7 +163,7 @@ fun AnalysisScreen(
             // Nothing until the database answers, so the empty state never flashes.
             !state.loaded -> Unit
             !state.hasData || month == null || first == null || last == null -> {
-                MonthHeader(null, false, false, {}, {}, onOpenSettings, Modifier.padding(top = top))
+                MonthHeader(null, false, false, {}, {}, null, Modifier.padding(top = top))
                 NoData(onImport, Modifier.weight(1f).padding(bottom = bottom))
             }
             else -> {
@@ -161,7 +173,7 @@ fun AnalysisScreen(
                     canGoForward = month < last,
                     onPrevious = { onShowMonth(month.minusMonths(1)) },
                     onNext = { onShowMonth(month.plusMonths(1)) },
-                    onOpenSettings = onOpenSettings,
+                    onOpenSettings = null,
                     modifier = Modifier.padding(top = top),
                 )
                 val actions = remember(onOpenTransactions, onOpenCategory, onShowMonth, onRecurringState, onDismissTip, onOpenRecap) {
@@ -170,7 +182,7 @@ fun AnalysisScreen(
                 if (state.failed) {
                     AnalysisFailed(Modifier.weight(1f).padding(bottom = bottom))
                 } else {
-                    MonthContent(state.analysis, last, bottom, onImport, actions, recapCard, Modifier.weight(1f))
+                    MonthContent(state.analysis, last, bottom, onImport, actions, onOpenPage, recapCard, Modifier.weight(1f))
                 }
             }
         }
@@ -185,6 +197,7 @@ private fun MonthContent(
     bottom: Dp,
     onImport: () -> Unit,
     actions: SectionActions,
+    onOpenPage: (AnalysisPage) -> Unit,
     recapCard: @Composable (Modifier) -> Unit,
     modifier: Modifier,
 ) {
@@ -210,7 +223,7 @@ private fun MonthContent(
             current.lastDay == null -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 EmptyMonth(current.month, onImport, Modifier.padding(bottom = bottom).entrance(0))
             }
-            else -> Sections(current, current.month < lastMonth, bottom, actions, recapCard)
+            else -> Sections(current, current.month < lastMonth, bottom, actions, onOpenPage, recapCard)
         }
     }
 }
@@ -221,6 +234,7 @@ private fun Sections(
     offerRecap: Boolean,
     bottom: Dp,
     actions: SectionActions,
+    onOpenPage: (AnalysisPage) -> Unit,
     recapCard: @Composable (Modifier) -> Unit,
 ) {
     val month = analysis.month
@@ -234,54 +248,75 @@ private fun Sections(
     ) {
         var index = 0
         fun next() = Modifier.entrance(index++)
+        SummaryCard(analysis.summary, next())
+        if (showsHistory(analysis)) MonthsSection(analysis.history, month, actions.showMonth, next())
+        TipHighlight(analysis, actions, onOpenPage, next())
+        EntryGrid(analysis, onOpenPage, next())
         recapCard(next())
         if (offerRecap) RecapLink(month, { actions.openRecap(month) }, next())
-        TipsSection(analysis.tips, analysis.categories, actions, next())
-        if (showsHistory(analysis)) MonthsSection(analysis.history, month, actions.showMonth, next())
-        if (analysis.merchants.isNotEmpty()) MerchantsSection(analysis.merchants, month, actions, next())
-        if (analysis.small.count > 0) SmallSpendsSection(analysis.small, analysis.smallLimitCents, next())
-        if (analysis.recurring.isNotEmpty()) RecurringSection(analysis.recurring, actions.setRecurringState, next())
-        val refunds = analysis.refunds
-        if (refunds.receivedCents > 0 || refunds.toLinkCount > 0) {
-            RefundsSection(
-                refunds,
-                onToLink = { actions.openTransactions(toLinkFilter(month), null) },
-                modifier = next(),
-            )
+    }
+}
+
+/**
+ * The first tip of the month on a highlight card, and «Ver todas (N)» (which opens the page of
+ * tips) when there are more. ✕ hides the tip at once and dismisses it for good; a tip that is
+ * not about one category opens the page of tips.
+ */
+@Composable
+private fun TipHighlight(
+    analysis: MonthAnalysis,
+    actions: SectionActions,
+    onOpenPage: (AnalysisPage) -> Unit,
+    modifier: Modifier,
+) {
+    val first = analysis.tips.firstOrNull()
+    var hidden by rememberHiddenTips(listOfNotNull(first))
+    val tip = first?.takeIf { it.key !in hidden } ?: return
+    Column(modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        TipSpotlight(
+            tip = tip,
+            categories = analysis.categories,
+            openCategory = actions.openCategory,
+            openOther = { onOpenPage(AnalysisPage.TIPS) },
+            onDismiss = {
+                hidden = hidden + tip.key
+                actions.dismissTip(tip.key)
+            },
+        )
+        if (analysis.tips.size > 1) {
+            TextButton(onClick = { onOpenPage(AnalysisPage.TIPS) }, modifier = Modifier.align(Alignment.End)) {
+                Text(stringResource(R.string.home_see_all, analysis.tips.size))
+            }
         }
-        if (analysis.people.isNotEmpty()) {
-            SettleSection(
-                analysis.people,
-                analysis.personNames,
-                onOpen = { id -> actions.openTransactions(TransactionFilter(personId = id), null) },
-                modifier = next(),
-            )
+    }
+}
+
+/** The four areas with a page of their own, 2×2, each with a line of what is in it. */
+@Composable
+private fun EntryGrid(analysis: MonthAnalysis, onOpenPage: (AnalysisPage) -> Unit, modifier: Modifier) {
+    val entries = listOf(
+        Triple(AnalysisPage.SPENDING, "shopping_bag", R.string.analysis_entry_spending),
+        Triple(AnalysisPage.FIXED, "event_repeat", R.string.analysis_entry_fixed),
+        Triple(AnalysisPage.SETTLE, "group", R.string.analysis_settle),
+        Triple(AnalysisPage.BALANCE, "account_balance_wallet", R.string.analysis_entry_balance),
+    )
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        entries.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { (page, icon, title) ->
+                    EntryTile(
+                        icon = icon,
+                        title = stringResource(title),
+                        summary = entrySummary(page, analysis),
+                        onClick = { onOpenPage(page) },
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                }
+            }
         }
-        if (analysis.weekday != null || analysis.dailySpend.values.any { it > 0 }) {
-            WeekdaySection(
-                weekday = analysis.weekday,
-                month = month,
-                lastDay = analysis.lastDay ?: month.atEndOfMonth(),
-                spend = analysis.dailySpend,
-                onDay = { day -> actions.openTransactions(TransactionFilter(month = month), day) },
-                modifier = next(),
-            )
-        }
-        val accounts = balanceAccounts(analysis)
-        if (accounts.isNotEmpty()) BalanceSection(analysis.balances, accounts, analysis.cardBalanceValid, next())
-        if (analysis.bettingAllTime != null) BettingSection(analysis.betting, analysis.bettingAllTime, next())
     }
 }
 
 /** «Últimos 6 meses» needs at least two months with movements to compare. */
 private fun showsHistory(analysis: MonthAnalysis): Boolean =
     analysis.history.count { it.inCents != 0L || it.outCents != 0L } >= 2
-
-/**
- * The accounts «Saldo ao longo do tempo» shows, the checking account first. Each needs history:
- * balances from before this month.
- */
-private fun balanceAccounts(analysis: MonthAnalysis): List<Account> = Account.entries.filter { account ->
-    val first = analysis.balances[account]?.firstOrNull()?.first
-    first != null && YearMonth.from(first) < analysis.month
-}

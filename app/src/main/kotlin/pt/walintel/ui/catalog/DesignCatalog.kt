@@ -36,10 +36,14 @@ import pt.walintel.ui.charts.WeekdayChart
 import pt.walintel.ui.components.AmountText
 import pt.walintel.ui.components.CategoryAvatar
 import pt.walintel.ui.components.EmptyState
-import pt.walintel.ui.components.NavItem
+import pt.walintel.ui.components.EntryTile
+import pt.walintel.ui.components.MiniBars
 import pt.walintel.ui.components.PrimaryButton
+import pt.walintel.ui.components.ProgressRing
+import pt.walintel.ui.components.RingTone
 import pt.walintel.ui.components.SectionCard
-import pt.walintel.ui.components.WalIntelNavBar
+import pt.walintel.ui.components.SpotlightCard
+import pt.walintel.ui.components.SpotlightFamily
 import pt.walintel.ui.components.entrance
 import pt.walintel.ui.theme.WalIntelTheme
 import pt.walintel.ui.theme.WalTheme
@@ -91,21 +95,16 @@ fun DesignCatalog(modifier: Modifier = Modifier) {
                 action = { PrimaryButton(text = stringResource(R.string.action_import), onClick = {}, icon = "upload_file") },
             )
         }
-        CatalogSection(R.string.catalog_nav, index = 6) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                WalIntelNavBar(
-                    items = listOf(NavItem("home", R.string.nav_home), NavItem("receipt_long", R.string.nav_transactions)),
-                    selected = 0,
-                    onSelect = {},
-                )
-            }
-        }
-        CatalogSection(R.string.catalog_charts, index = 7, modifier = Modifier.testTag(CATALOG_CHARTS_TAG)) { ChartSamples() }
+        CatalogSection(R.string.catalog_charts, index = 6, modifier = Modifier.testTag(CATALOG_CHARTS_TAG)) { ChartSamples() }
+        CatalogSection(R.string.catalog_cards, index = 7, modifier = Modifier.testTag(CATALOG_CARDS_TAG)) { CardSamples() }
     }
 }
 
 /** Tag of the charts section, so the screenshot tests can capture it on its own. */
 const val CATALOG_CHARTS_TAG = "catalog_charts"
+
+/** Tag of the cards section (rings, spotlight cards, tiles, mini bars). */
+const val CATALOG_CARDS_TAG = "catalog_cards"
 
 @Composable
 private fun CatalogSection(
@@ -194,6 +193,78 @@ private fun ChartSamples() {
 }
 
 @Composable
+private fun CardSamples() {
+    Row(Modifier.fillMaxWidth()) {
+        RingSample(0.62f, RingTone.OK, R.string.catalog_ring_ok, "62 %", Modifier.weight(1f))
+        RingSample(0.9f, RingTone.WARNING, R.string.catalog_ring_warning, "90 %", Modifier.weight(1f))
+        RingSample(1f, RingTone.OVER, R.string.catalog_ring_over, "120 %", Modifier.weight(1f))
+        RingSample(0.4f, RingTone.NEUTRAL, R.string.catalog_ring_neutral, "40 %", Modifier.weight(1f))
+    }
+    SpotlightCard(
+        SpotlightFamily.AMBER,
+        stringResource(R.string.catalog_spot_eyebrow_amber),
+        stringResource(R.string.catalog_spot_title_amber),
+        stringResource(R.string.catalog_spot_detail_amber),
+        onClick = {},
+    )
+    SpotlightCard(
+        SpotlightFamily.GREEN,
+        stringResource(R.string.catalog_spot_eyebrow_green),
+        stringResource(R.string.catalog_spot_title_green),
+        detail = null,
+        onClick = null,
+    )
+    SpotlightCard(
+        SpotlightFamily.CYAN,
+        stringResource(R.string.catalog_spot_eyebrow_cyan),
+        stringResource(R.string.catalog_spot_title_cyan),
+        stringResource(R.string.catalog_spot_detail_cyan),
+        onClick = {},
+    )
+    SpotlightCard(
+        SpotlightFamily.VIOLET,
+        stringResource(R.string.catalog_spot_eyebrow_violet),
+        stringResource(R.string.catalog_spot_title_violet),
+        stringResource(R.string.catalog_spot_detail_violet),
+        onClick = null,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        EntryTile(
+            "calendar_month",
+            stringResource(R.string.catalog_tile_title),
+            stringResource(R.string.catalog_tile_summary),
+            onClick = {},
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.weight(1f),
+        )
+        EntryTile(
+            "bar_chart",
+            stringResource(R.string.catalog_chart_weekday),
+            stringResource(R.string.catalog_tile_summary),
+            onClick = {},
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.weight(1f),
+        )
+    }
+    MiniBars(
+        values = listOf(142000L, 198500, 121000, 156300, 171000, 98760),
+        labels = listOf("jun", "jul", "ago", "set", "out", "nov"),
+        highlightLast = true,
+        description = stringResource(R.string.catalog_bars_description),
+    )
+}
+
+@Composable
+private fun RingSample(fraction: Float, tone: RingTone, label: Int, percent: String, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ProgressRing(fraction, tone, 64.dp) {
+            Text(percent, style = MaterialTheme.typography.labelMedium)
+        }
+        Text(stringResource(label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+@Composable
 private fun Caption(text: Int) {
     Text(stringResource(text), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
@@ -227,7 +298,7 @@ private fun TypographySamples() {
     )
 }
 
-@Preview(heightDp = 3200)
+@Preview(heightDp = 4000)
 @Composable
 private fun DesignCatalogPreview() {
     WalIntelTheme { DesignCatalog() }

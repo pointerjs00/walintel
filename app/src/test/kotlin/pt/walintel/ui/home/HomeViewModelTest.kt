@@ -29,10 +29,18 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import pt.walintel.analysis.BudgetProgress
+import pt.walintel.core.analysis.PersonBalance
+import pt.walintel.core.rules.CategoryType
 import pt.walintel.core.statement.Account
+import pt.walintel.data.db.ImportEntity
+import pt.walintel.core.summary.SummaryItem
+import pt.walintel.core.summary.summarizeMonth
+import pt.walintel.ui.components.RingTone
 import pt.walintel.core.statement.TransactionKind
 import pt.walintel.data.BudgetRepository
 import pt.walintel.data.CategoryRepository
+import pt.walintel.data.ImportRepository
 import pt.walintel.data.TestDatabase
 import pt.walintel.data.clearAndAwait
 import pt.walintel.data.closeAfterViewModels
@@ -181,6 +189,7 @@ class HomeViewModelTest {
                         CategoryRepository(db),
                         failing,
                         TipRepository(db.dismissedTipDao(), TestClock),
+                        ImportRepository(db),
                         HomeClock,
                         Dispatchers.Default,
                     )
@@ -316,5 +325,118 @@ class HomeViewModelTest {
             assertEquals(listOf(groceries), state.pages.getValue(November).budgets.map { it.categoryId })
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun twoCreditsLeftToLinkAreCounted() = runTest {
+        import(R1, R2, statementLine("27/11/2026", "IPS/R124-BELTRANO DE TAL", "20,00 €", "1.220,00 €"))
+        viewModel().state.test {
+            val state = awaitState { it.loaded && it.pages[November]?.toLinkCount == 2 }
+            assertEquals(2, state.pages.getValue(November).toLinkCount)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun theRecentOnesAreTheThreeLatestOfTheMonthNewestFirst() = runTest {
+        import(OctoberLine, R1, R2, R3, statementLine("20/11/2026", "COMPRA LOJA FICTICIA 123456/01", "-5,00 €", "1.100,00 €"))
+        viewModel().state.test {
+            val state = awaitState { it.loaded && it.pages[November]?.recent?.size == 3 }
+            val days = state.pages.getValue(November).recent.map { it.transaction.bookingDate }
+            assertEquals(days.sortedDescending(), days)
+            assertEquals(LocalDate.of(2026, 11, 29), days.first())
+            assertTrue(days.all { YearMonth.from(it) == November })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun importingAnOlderStatementLaterDoesNotMoveTheLastImportDateBack() = runTest {
+        import(R1, R2, R3)
+        // An older statement (ending 31 October) imported afterwards, so it is the latest import.
+        runBlocking {
+            db.importDao().insert(
+                ImportEntity(
+                    fileName = "outubro.xlsx", importedAt = Instant.parse("2026-12-02T10:00:00Z").toEpochMilli(),
+                    read = 1, added = 1, duplicates = 0, invalid = 0,
+                    fromDate = LocalDate.of(2026, 10, 1), toDate = LocalDate.of(2026, 10, 31),
+                ),
+            )
+        }
+        viewModel().state.test {
+            val state = awaitState { it.loaded && it.lastImportDate != null }
+            assertEquals(LocalDate.of(2026, 11, 29), state.lastImportDate)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun theLastImportDateIsWhereTheLatestStatementEnds() = runTest {
+        import(R1, R2, R3)
+        viewModel().state.test {
+            val state = awaitState { it.loaded && it.lastImportDate != null }
+            assertEquals(LocalDate.of(2026, 11, 29), state.lastImportDate)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    private fun expense(id: Long, euros: Long) = SummaryItem(-euros * 100, id, CategoryType.EXPENSE)
+
+    @Test
+    fun theRingHasTheFourBiggestExpenseCategories() {
+        val summary = summarizeMonth((1L..5L).map { expense(it, it * 10) })
+        val ring = categoryRing(summary, emptyList())
+        assertEquals(listOf(5L, 4L, 3L, 2L), ring.map { it.categoryId })
+    }
+
+    @Test
+    fun aBudgetAt90PercentIsAWarningAt0Point9() {
+        val summary = summarizeMonth(listOf(expense(1, 90)))
+        val ring = categoryRing(summary, listOf(BudgetProgress(1, 9_000, 10_000))).single()
+        assertEquals(RingTone.WARNING, ring.tone)
+        assertEquals(0.9f, ring.fraction, 0.001f)
+    }
+
+    @Test
+    fun aBudgetPastItsLimitIsOverAndOneWellWithinIsOk() {
+        val summary = summarizeMonth(listOf(expense(1, 120), expense(2, 20)))
+        val ring = categoryRing(summary, listOf(BudgetProgress(1, 12_000, 10_000), BudgetProgress(2, 2_000, 10_000)))
+        assertEquals(RingTone.OVER, ring.single { it.categoryId == 1L }.tone)
+        assertEquals(RingTone.OK, ring.single { it.categoryId == 2L }.tone)
+    }
+
+    @Test
+    fun aBudgetOverByAFewCentsIsOverEvenThoughItRoundsTo100Percent() {
+        val summary = summarizeMonth(listOf(SummaryItem(-10_050, 1, CategoryType.EXPENSE)))
+        val ring = categoryRing(summary, listOf(BudgetProgress(1, 10_050, 10_000))).single()
+        assertEquals(RingTone.OVER, ring.tone)
+    }
+
+    @Test
+    fun withoutABudgetTheFractionIsTheShareOfTheTotalAndTheToneNeutral() {
+        val summary = summarizeMonth(listOf(expense(1, 75), expense(2, 25)))
+        val ring = categoryRing(summary, emptyList())
+        assertEquals(0.75f, ring.single { it.categoryId == 1L }.fraction, 0.001f)
+        assertTrue(ring.all { it.tone == RingTone.NEUTRAL })
+    }
+
+    @Test
+    fun incomeAndUncategorizedHaveNoRing() {
+        val summary = summarizeMonth(
+            listOf(expense(1, 10), SummaryItem(50_000, 9, CategoryType.INCOME), SummaryItem(-3_000, null, null)),
+        )
+        assertEquals(listOf(1L), categoryRing(summary, emptyList()).map { it.categoryId })
+    }
+
+    @Test
+    fun peopleLeaveOutZeroBalancesAndKeepTheTwoBiggestFirst() {
+        val people = listOf(
+            PersonBalance(1, owedCents = 1_000, paidCents = 1_000),
+            PersonBalance(2, owedCents = 2_340, paidCents = 0),
+            PersonBalance(3, owedCents = 0, paidCents = 5_000),
+            PersonBalance(4, owedCents = 500, paidCents = 0),
+        )
+        val names = mapOf(1L to "Pai", 2L to "Mãe", 3L to "Tio", 4L to "Avó")
+        assertEquals(listOf("Tio" to -5_000L, "Mãe" to 2_340L), homePeople(people, names))
     }
 }

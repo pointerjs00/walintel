@@ -21,12 +21,15 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import pt.walintel.core.analysis.MonthTotal
 import pt.walintel.core.rules.CategoryType
 import pt.walintel.core.rules.RuleField
+import pt.walintel.core.rules.RuleOrigin
 import pt.walintel.core.rules.RuleSuggestion
 import pt.walintel.core.statement.Account
 import pt.walintel.core.statement.TransactionKind
 import pt.walintel.data.db.PersonEntity
+import pt.walintel.data.db.RuleEntity
 import pt.walintel.data.db.TransactionWithCategory
 import pt.walintel.ui.captureScreen
 import pt.walintel.ui.components.personRuleText
@@ -34,6 +37,7 @@ import pt.walintel.ui.categories.CategoryDraft
 import pt.walintel.ui.categories.CategoryEditor
 import pt.walintel.ui.theme.ThemeMode
 import pt.walintel.ui.theme.WalIntelTheme
+import java.time.YearMonth
 
 /** The movement detail, the category picker and the rule question, as they open on a phone. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -81,6 +85,29 @@ class DetailScreenshotTest {
             .copy(account = Account.MEAL_CARD, balanceAfterCents = 7_500),
         Restaurants,
     )
+
+    // A shop the user goes to often, categorized by a rule (invented).
+    private val bakery = TransactionWithCategory(tx(15, Today, "PADARIA AURORA", -1_240, Groceries.id), Groceries)
+
+    private val bakeryRule = RuleEntity(
+        id = 7, text = "PADARIA", field = RuleField.MERCHANT, kind = null, categoryId = Groceries.id,
+        priority = 10, origin = RuleOrigin.LEARNED, createdAt = 0,
+    )
+
+    private val bakeryHistory = listOf(2_150L, 1_830L, 0L, 2_640L, 1_990L, 3_120L).mapIndexed { i, cents ->
+        MonthTotal(YearMonth.from(Today).minusMonths(5L - i), cents)
+    }
+
+    /** By a rule, with the shop's last six months: «Regra: …» and «Nesta loja». */
+    @Test
+    fun detailShopDark() = capture(ThemeMode.DARK, "transaction_detail_shop_dark") {
+        Detail(bakery, person = PersonInfo.OfferPurchase, rule = bakeryRule, history = bakeryHistory, thisMonth = 3 to 3_120L)
+    }
+
+    @Test
+    fun detailShopLight() = capture(ThemeMode.LIGHT, "transaction_detail_shop_light") {
+        Detail(bakery, person = PersonInfo.OfferPurchase, rule = bakeryRule, history = bakeryHistory, thisMonth = 3 to 3_120L)
+    }
 
     @Test
     fun detailUncategorizedDark() = capture(ThemeMode.DARK, "transaction_detail_uncategorized_dark") { Detail(purchase) }
@@ -164,19 +191,21 @@ class DetailScreenshotTest {
         Detail(voucherByHand, RefundInfo.Link)
     }
 
-    @Test
-    fun refundSplitDark() = capture(ThemeMode.DARK, "refund_split_dark") {
-        Detail(dinner, RefundInfo.Split(paidCents = 8_000, receivedCents = 6_000, shareCents = 2_000))
-    }
+    private val split = RefundInfo.Split(paidCents = 8_000, receivedCents = 6_000, shareCents = 2_000, credits = listOf(received.transaction))
 
     @Test
-    fun refundSplitLight() = capture(ThemeMode.LIGHT, "refund_split_light") {
-        Detail(dinner, RefundInfo.Split(paidCents = 8_000, receivedCents = 6_000, shareCents = 2_000))
-    }
+    fun refundSplitDark() = capture(ThemeMode.DARK, "refund_split_dark") { Detail(dinner, split) }
+
+    @Test
+    fun refundSplitLight() = capture(ThemeMode.LIGHT, "refund_split_light") { Detail(dinner, split) }
 
     @Test
     fun refundSurplusDark() = capture(ThemeMode.DARK, "refund_surplus_dark") {
-        Detail(dinner, RefundInfo.Split(paidCents = 8_000, receivedCents = 8_500, shareCents = -500))
+        val other = tx(16, Today.minusDays(8), "SICRANO EXEMPLO", 2_500, kind = TransactionKind.TRANSFER_IN, counterparty = "Sicrano Exemplo")
+        Detail(
+            dinner,
+            RefundInfo.Split(paidCents = 8_000, receivedCents = 8_500, shareCents = -500, credits = listOf(received.transaction, other)),
+        )
     }
 
     /** The longest message of a bulk categorization, with its action. */
@@ -283,7 +312,14 @@ class DetailScreenshotTest {
     )
 
     @Composable
-    private fun Detail(item: TransactionWithCategory, refund: RefundInfo? = null, person: PersonInfo? = null) = TransactionDetailSheet(
+    private fun Detail(
+        item: TransactionWithCategory,
+        refund: RefundInfo? = null,
+        person: PersonInfo? = null,
+        rule: RuleEntity? = null,
+        history: List<MonthTotal>? = null,
+        thisMonth: Pair<Int, Long>? = null,
+    ) = TransactionDetailSheet(
         item = item,
         today = Today,
         onNoteChange = {},
@@ -292,6 +328,9 @@ class DetailScreenshotTest {
         onDismiss = {},
         refund = refund,
         person = person,
+        rule = rule,
+        merchantHistory = history,
+        merchantThisMonth = thisMonth,
     )
 
     @Composable

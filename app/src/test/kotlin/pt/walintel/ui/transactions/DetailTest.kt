@@ -308,6 +308,7 @@ class DetailTest {
     fun detailShowsTheCardAccountAndItsCalculatedBalance() {
         val card = tx(20, Today, "CANTINA EXEMPLO", -900).copy(account = Account.MEAL_CARD, balanceAfterCents = 7_500)
         showStatic(TransactionWithCategory(card, null))
+        compose.onNodeWithText("Mais detalhes").performClick()
 
         compose.onNodeWithText("Conta").assertExists()
         compose.onNodeWithText("Cartão refeição").assertExists()
@@ -318,6 +319,7 @@ class DetailTest {
     @Test
     fun detailShowsTheCheckingAccount() {
         showStatic(TransactionWithCategory(tx(21, Today, "LOJA EXEMPLO", -1_000), null))
+        compose.onNodeWithText("Mais detalhes").performClick()
 
         compose.onNodeWithText("Conta").assertExists()
         compose.onNodeWithText("Conta à ordem").assertExists()

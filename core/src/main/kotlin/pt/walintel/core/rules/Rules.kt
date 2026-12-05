@@ -58,10 +58,17 @@ fun categoryFor(
     parsed: ParsedDescription,
     normalizedDescription: String,
     rules: List<RuleSpec>,
-): Long? {
+): Long? = ruleFor(parsed, normalizedDescription, rules)?.categoryId
+
+/** The rule whose category [categoryFor] gives the movement (the first that matches), or null. */
+fun ruleFor(
+    parsed: ParsedDescription,
+    normalizedDescription: String,
+    rules: List<RuleSpec>,
+): RuleSpec? {
     val counterparty = normalize(parsed.counterparty ?: "")
     val ordered = if (rules.isSortedForMatching()) rules else rules.sortedForMatching()
-    return ordered.firstOrNull { it.matches(parsed, counterparty, normalizedDescription) }?.categoryId
+    return ordered.firstOrNull { it.matches(parsed, counterparty, normalizedDescription) }
 }
 
 /**

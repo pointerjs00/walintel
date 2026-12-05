@@ -75,6 +75,7 @@ fun RulesDestination(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     viewModel: RulesViewModel = hiltViewModel(),
+    editRuleId: Long? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     RulesScreen(
@@ -83,13 +84,17 @@ fun RulesDestination(
         onBack = onBack,
         onSave = { viewModel.save(it) },
         onDelete = { viewModel.delete(it) },
+        editRuleId = editRuleId,
     )
 }
 
 private const val EDITOR_CLOSED = -1L
 private const val EDITOR_NEW = 0L
 
-/** Every rule as «TEXTO → categoria», with how many movements it matches and where it came from. */
+/**
+ * Every rule as «TEXTO → categoria», with how many movements it matches and where it came from.
+ * With [editRuleId] it opens with that rule's editor (none if the rule no longer exists).
+ */
 @Composable
 fun RulesScreen(
     state: RulesUiState,
@@ -98,8 +103,9 @@ fun RulesScreen(
     onSave: (RuleDraft) -> Unit,
     onDelete: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    editRuleId: Long? = null,
 ) {
-    var editor by rememberSaveable { mutableLongStateOf(EDITOR_CLOSED) }
+    var editor by rememberSaveable { mutableLongStateOf(editRuleId ?: EDITOR_CLOSED) }
     val direction = LocalLayoutDirection.current
     val stagger = rememberFirstScreenfulStagger()
 
@@ -158,8 +164,9 @@ fun RulesScreen(
         }
     }
 
-    if (editor != EDITOR_CLOSED && state.loaded) {
-        val editing = state.rows.firstOrNull { it.rule.id == editor }?.rule
+    val editing = state.rows.firstOrNull { it.rule.id == editor }?.rule
+    // A rule asked for by id that is gone opens nothing (not a new rule).
+    if (editor != EDITOR_CLOSED && state.loaded && (editor == EDITOR_NEW || editing != null)) {
         RuleEditor(
             initial = editing?.let { RuleDraft(it.id, it.text, it.field, it.categoryId, it.kind) }
                 ?: RuleDraft(categoryId = state.categories.firstOrNull { it.type == CategoryType.EXPENSE }?.id),

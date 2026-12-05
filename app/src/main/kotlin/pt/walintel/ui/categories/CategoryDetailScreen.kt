@@ -17,7 +17,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,18 +41,22 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pt.walintel.R
-import pt.walintel.analysis.BudgetProgress
 import pt.walintel.core.format.formatEuros
 import pt.walintel.core.format.formatMonthName
 import pt.walintel.core.format.formatMonthYear
 import pt.walintel.core.format.formatRelativeDay
-import pt.walintel.core.tips.BudgetLevel
-import pt.walintel.core.tips.budgetLevel
 import pt.walintel.data.TransactionFilter
 import pt.walintel.data.db.CategoryEntity
-import pt.walintel.ui.charts.MonthsChart
+import pt.walintel.ui.charts.PaceChart
+import pt.walintel.ui.components.ProgressRing
+import pt.walintel.ui.components.ringStateText
+import pt.walintel.ui.components.ringTone
+import pt.walintel.ui.tips.counterpartName
+import pt.walintel.ui.tips.inlineEuros
+import pt.walintel.core.analysis.MerchantTotal
+import androidx.compose.runtime.key
+import androidx.compose.ui.text.style.TextOverflow
 import pt.walintel.ui.components.AmountText
-import pt.walintel.ui.components.BudgetBar
 import pt.walintel.ui.components.CategoryAvatar
 import pt.walintel.ui.components.SectionCard
 import pt.walintel.ui.components.Symbol
@@ -68,12 +71,17 @@ import pt.walintel.ui.theme.WalTheme
 import pt.walintel.ui.theme.tabular
 import pt.walintel.ui.transactions.DetailViewModel
 import pt.walintel.ui.transactions.TransactionDetail
+import pt.walintel.ui.transactions.DayCardRow
 import pt.walintel.ui.transactions.TransactionRow
 
-/** Where the category detail goes: back, and the movements tab with a filter. */
+/**
+ * Where the category detail goes: back, the movements tab with a filter (also «Ver todos nesta
+ * loja» from a movement's detail), and the Regras with a rule's editor open ([openRule]).
+ */
 class CategoryDetailNavigation(
     val onBack: () -> Unit,
     val openTransactions: (TransactionFilter) -> Unit,
+    val openRule: (Long) -> Unit = {},
 )
 
 /**
@@ -108,7 +116,12 @@ fun CategoryDetailDestination(
             Modifier.align(Alignment.BottomCenter).padding(bottom = contentPadding.calculateBottomPadding()),
         )
     }
-    TransactionDetail(detailViewModel, snackbar)
+    TransactionDetail(
+        detailViewModel,
+        snackbar,
+        onOpenRule = navigation.openRule,
+        onSeeMerchant = { name -> navigation.openTransactions(TransactionFilter(text = name)) },
+    )
 }
 
 /**
@@ -145,7 +158,18 @@ fun CategoryDetailScreen(
                 end = contentPadding.calculateEndPadding(direction),
             ),
     ) {
-        ScreenHeader(title = category?.name.orEmpty(), onBack = onBack, modifier = Modifier.padding(top = top))
+        ScreenHeader(
+            title = category?.name.orEmpty(),
+            onBack = onBack,
+            modifier = Modifier.padding(top = top),
+            actions = {
+                if (state.loaded && !state.failed && state.canBudget) {
+                    TextButton(onClick = { editingBudget = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.category_detail_budget_button), style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            },
+        )
         when {
             // Nothing until the first answer, rather than zeros.
             !state.loaded -> Unit
@@ -157,7 +181,6 @@ fun CategoryDetailScreen(
                 bottom = contentPadding.calculateBottomPadding(),
                 onOpenMovement = onOpenMovement,
                 onSeeAll = onSeeAll,
-                onEditBudget = { editingBudget = true },
             )
         }
     }
@@ -183,7 +206,6 @@ private fun DetailContent(
     bottom: Dp,
     onOpenMovement: (Long) -> Unit,
     onSeeAll: () -> Unit,
-    onEditBudget: () -> Unit,
 ) {
     val stagger = rememberFirstScreenfulStagger()
     val monthName = formatMonthName(state.month)
@@ -197,21 +219,16 @@ private fun DetailContent(
         contentPadding = PaddingValues(top = 8.dp, bottom = bottom + 24.dp),
     ) {
         item(key = "total") {
-            Total(state, category, color, inset.padding(bottom = 12.dp).entrance(stagger(0)))
+            Hero(state, category, color, inset.padding(bottom = 12.dp).entrance(stagger(0)))
         }
-        item(key = "months") {
-            SectionCard(inset.padding(bottom = 12.dp).entrance(stagger(1))) {
-                Text(
-                    stringResource(R.string.analysis_months),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.semantics { heading() },
-                )
-                MonthsChart(totals = state.history, selected = state.month, color = color)
+        if (state.canBudget && state.daily.isNotEmpty()) {
+            item(key = "pace") {
+                Pace(state, inset.padding(bottom = 12.dp).entrance(stagger(1)))
             }
         }
-        if (state.canBudget) {
-            item(key = "budget") {
-                Budget(state.budget, color, onEditBudget, inset.padding(bottom = 12.dp).entrance(stagger(2)))
+        if (state.merchants.isNotEmpty()) {
+            item(key = "merchants") {
+                Merchants(state.merchants, inset.padding(bottom = 12.dp).entrance(stagger(2)))
             }
         }
         item(key = "movementsTitle") {
@@ -242,14 +259,19 @@ private fun DetailContent(
             val first = index
             itemsIndexed(items, key = { _, it -> it.transaction.id }, contentType = { _, _ -> "movement" }) { i, item ->
                 val motion = MaterialTheme.motionScheme
-                TransactionRow(
-                    item,
-                    day = formatRelativeDay(day, state.today),
-                    onClick = { onOpenMovement(item.transaction.id) },
+                DayCardRow(
+                    position = i,
+                    count = items.size,
                     modifier = Modifier
                         .animateItem(fadeInSpec = null, placementSpec = motion.defaultSpatialSpec(), fadeOutSpec = motion.fastEffectsSpec())
                         .entrance(stagger(first + i)),
-                )
+                ) {
+                    TransactionRow(
+                        item,
+                        day = formatRelativeDay(day, state.today),
+                        onClick = { onOpenMovement(item.transaction.id) },
+                    )
+                }
             }
             index += items.size
         }
@@ -266,89 +288,176 @@ private fun DetailContent(
     }
 }
 
-/** Avatar, month, the month's total (rolling digits) and the average; read together. */
+/** The month's total as a whole euro amount, "63 €". */
+private fun wholeEuros(cents: Long): String = formatEuros(cents).removeSuffix(",00 €") + " €"
+
+/**
+ * The hero. With a budget: a ring with the share used and «gasto / limite», beside what is left
+ * (or «Passaste X»), the per-day figure and the average. An expense category without one:
+ * the month's total and, beside it, the average and the difference to it. Income and neutral
+ * categories: the avatar and the (signed, for neutral) total, no ring.
+ */
 @Composable
-private fun Total(state: CategoryDetailUiState, category: CategoryEntity, color: Color, modifier: Modifier) {
-    val month = formatMonthYear(state.month)
+private fun Hero(state: CategoryDetailUiState, category: CategoryEntity, color: Color, modifier: Modifier) {
+    val colors = WalTheme.colors
+    val budget = state.budget
     val average = state.averageCents
-    Row(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp)
-            .semantics(mergeDescendants = true) {},
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        CategoryAvatar(icon = category.icon, color = color, size = 64.dp)
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(month, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            AmountText(cents = state.totalCents, style = MaterialTheme.typography.displaySmall, signed = state.signedTotal)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    if (budget != null && budget.limitCents > 0) {
+        val percent = (budget.spentCents * 100 / budget.limitCents).toInt().coerceAtLeast(0)
+        val over = budget.spentCents > budget.limitCents
+        val description = stringResource(
+            R.string.category_detail_ring_description,
+            formatEuros(budget.spentCents), formatEuros(budget.limitCents), percent,
+        )
+        // Colour alone does not say it: above, at or close to the limit is read out too.
+        val level = ringStateText(budget.spentCents, budget.limitCents)?.let { stringResource(it) }
+        SectionCard(modifier) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                ProgressRing(
+                    fraction = budget.spentCents.toFloat() / budget.limitCents,
+                    tone = ringTone(budget.spentCents, budget.limitCents),
+                    size = 128.dp,
+                    modifier = Modifier.clearAndSetSemantics {
+                        contentDescription = description
+                        if (level != null) stateDescription = level
+                    },
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("$percent%", style = MaterialTheme.typography.headlineSmall.tabular())
+                        Text(
+                            formatEuros(budget.spentCents),
+                            style = MaterialTheme.typography.labelSmall.tabular(),
+                            color = muted,
+                        )
+                        Text(
+                            "/ " + formatEuros(budget.limitCents),
+                            style = MaterialTheme.typography.labelSmall.tabular(),
+                            color = muted,
+                        )
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (over) {
+                        Text(
+                            stringResource(R.string.category_detail_over, formatEuros(budget.spentCents - budget.limitCents)),
+                            style = MaterialTheme.typography.titleMedium.tabular(),
+                            color = colors.expense,
+                        )
+                    } else {
+                        Figure(stringResource(R.string.category_detail_available), formatEuros(budget.limitCents - budget.spentCents))
+                    }
+                    state.perDayLeftCents?.let {
+                        Figure(stringResource(R.string.category_detail_per_day), formatEuros(it))
+                    }
+                    if (average != null) Figure(stringResource(R.string.category_detail_average), formatEuros(average))
+                }
+            }
+        }
+    } else if (state.canBudget) {
+        Row(
+            modifier.fillMaxWidth().padding(horizontal = 4.dp).semantics(mergeDescendants = true) {},
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(formatMonthYear(state.month), style = MaterialTheme.typography.labelLarge, color = muted)
+                AmountText(cents = state.totalCents, style = MaterialTheme.typography.displaySmall)
+            }
             if (average != null) {
-                Text(
-                    stringResource(R.string.category_detail_average, formatEuros(average)),
-                    style = MaterialTheme.typography.bodyMedium.tabular(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                val diff = state.totalCents - average
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(stringResource(R.string.category_detail_average), style = MaterialTheme.typography.labelMedium, color = muted)
+                    Text(formatEuros(average), style = MaterialTheme.typography.titleMedium.tabular())
+                    if (diff != 0L) {
+                        Text(
+                            if (diff > 0) {
+                                stringResource(R.string.category_detail_above_average, formatEuros(diff))
+                            } else {
+                                stringResource(R.string.category_detail_below_average, formatEuros(-diff))
+                            },
+                            style = MaterialTheme.typography.labelMedium.tabular(),
+                            color = if (diff > 0) colors.expense else colors.income,
+                        )
+                    }
+                }
+            }
+        }
+    } else {
+        Row(
+            modifier.fillMaxWidth().padding(horizontal = 4.dp).semantics(mergeDescendants = true) {},
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            CategoryAvatar(icon = category.icon, color = color, size = 64.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(formatMonthYear(state.month), style = MaterialTheme.typography.labelLarge, color = muted)
+                AmountText(cents = state.totalCents, style = MaterialTheme.typography.displaySmall, signed = state.signedTotal)
             }
         }
     }
 }
 
-/** «Orçamento: X de Y» with its bar, or «Definir orçamento»; either opens the budget sheet. */
 @Composable
-private fun Budget(budget: BudgetProgress?, color: Color, onEdit: () -> Unit, modifier: Modifier) {
-    val colors = WalTheme.colors
-    Surface(
-        onClick = onEdit,
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-    ) {
-        if (budget == null) {
-            Row(
-                Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Symbol("add_circle", tint = MaterialTheme.colorScheme.primary)
-                Text(
-                    stringResource(R.string.category_detail_set_budget),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-        } else {
-            val level = budgetLevel(budget.spentCents, budget.limitCents)
-            // Colour alone does not say it: the level is read out too.
-            val state = when (level) {
-                BudgetLevel.OVER_100 -> stringResource(R.string.home_budget_over)
-                BudgetLevel.AT_LIMIT -> stringResource(R.string.home_budget_at_limit)
-                BudgetLevel.WARN_80 -> stringResource(R.string.home_budget_near)
-                null -> null
-            }
-            val editLabel = stringResource(R.string.category_detail_edit_budget)
-            Column(
-                Modifier
-                    .padding(20.dp)
-                    .semantics { if (state != null) stateDescription = state },
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stringResource(R.string.category_detail_budget, formatEuros(budget.spentCents), formatEuros(budget.limitCents)),
-                        style = MaterialTheme.typography.titleMedium.tabular(),
-                        color = if (level == BudgetLevel.OVER_100) colors.expense else Color.Unspecified,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Symbol(
-                        "edit",
-                        size = 20.dp,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.clearAndSetSemantics { contentDescription = editLabel },
-                    )
+private fun Figure(label: String, value: String) {
+    Column(Modifier.semantics(mergeDescendants = true) {}) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleMedium.tabular())
+    }
+}
+
+/** «Ritmo do mês»: the cumulative spend against last month, the budget or average as reference, and the projection. */
+@Composable
+private fun Pace(state: CategoryDetailUiState, modifier: Modifier) {
+    SectionCard(modifier) {
+        Text(
+            stringResource(R.string.category_detail_pace),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() },
+        )
+        PaceChart(
+            current = state.daily,
+            previous = state.previousDaily,
+            day = state.day,
+            reference = state.budget?.limitCents ?: state.averageCents,
+            projection = state.projectionCents,
+        )
+        state.projectionCents?.let {
+            Text(
+                stringResource(R.string.category_detail_projection, wholeEuros(it)),
+                style = MaterialTheme.typography.bodyLarge.tabular(),
+                color = if (state.budget != null && it > state.budget.limitCents) WalTheme.colors.expense else Color.Unspecified,
+            )
+        }
+    }
+}
+
+/** «Onde mais gastas»: the category's top merchants of the month. */
+@Composable
+private fun Merchants(merchants: List<MerchantTotal>, modifier: Modifier) {
+    SectionCard(modifier) {
+        Text(
+            stringResource(R.string.category_detail_top_merchants),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() },
+        )
+        merchants.forEach { merchant ->
+            key(merchant.key) {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics(mergeDescendants = true) {},
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(counterpartName(merchant.key), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            pluralStringResource(R.plurals.analysis_merchant_visits, merchant.visits, merchant.visits, inlineEuros(merchant.averageCents)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    AmountText(merchant.totalCents, MaterialTheme.typography.titleSmall)
                 }
-                BudgetBar(budget.spentCents, budget.limitCents, tint = color)
             }
         }
     }

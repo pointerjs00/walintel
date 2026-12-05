@@ -94,6 +94,10 @@ fun dailyCumulativeSpend(ms: List<Movement>, month: YearMonth): List<Long> {
     return out
 }
 
+/** [dailyCumulativeSpend] of the movements of category [categoryId] only. */
+fun categoryDailyCumulative(ms: List<Movement>, categoryId: Long, month: YearMonth): List<Long> =
+    dailyCumulativeSpend(ms.filter { it.categoryId == categoryId }, month)
+
 /** Spend per day of [month], only for days that have movements. */
 fun dailySpend(ms: List<Movement>, month: YearMonth): Map<LocalDate, Long> {
     val out = LinkedHashMap<LocalDate, Long>()
@@ -176,6 +180,23 @@ fun categoryHistory(ms: List<Movement>, categoryId: Long, endMonth: YearMonth, c
             CategoryType.INCOME, CategoryType.NEUTRAL -> m.amountCents
         }
         totals[month] = (totals[month] ?: 0L) + cents
+    }
+    return (count - 1 downTo 0).map { back ->
+        val month = endMonth.minusMonths(back.toLong())
+        MonthTotal(month, totals[month] ?: 0L)
+    }
+}
+
+/**
+ * [count] months of spending ([spendCents]) of the movements whose [counterpartKey] is [key],
+ * ending at [endMonth], oldest first; months without spending are zero.
+ */
+fun merchantMonthly(ms: List<Movement>, key: String, endMonth: YearMonth, count: Int = 6): List<MonthTotal> {
+    val totals = HashMap<YearMonth, Long>()
+    for (m in ms) {
+        if (m.counterpartKey() != key) continue
+        val month = YearMonth.from(m.date)
+        totals[month] = (totals[month] ?: 0L) + m.spendCents()
     }
     return (count - 1 downTo 0).map { back ->
         val month = endMonth.minusMonths(back.toLong())

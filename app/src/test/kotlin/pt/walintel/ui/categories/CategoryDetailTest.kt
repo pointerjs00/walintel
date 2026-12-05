@@ -1,13 +1,19 @@
 package pt.walintel.ui.categories
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -22,6 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import pt.walintel.analysis.BudgetProgress
 import pt.walintel.data.TransactionFilter
 import pt.walintel.ui.home.November
 import pt.walintel.ui.navigation.CategoryDetailRoute
@@ -68,13 +75,95 @@ class CategoryDetailTest {
 
         compose.onNode(hasText("Supermercado") and isHeading()).assertIsDisplayed()
         compose.onNodeWithText("61,10 €").assertIsDisplayed()
-        compose.onNodeWithText("Média: 52,40 €").assertIsDisplayed()
-        compose.onNodeWithText("Pingo Doce M").assertIsDisplayed()
-        compose.onNodeWithText("Continente Bom Dia").assertIsDisplayed()
-        compose.onNodeWithText("Lidl Lisboa").performScrollTo().performClick()
+        compose.onNodeWithText("Média").assertIsDisplayed()
+        compose.onAllNodesWithText("Pingo Doce M").onLast().assertIsDisplayed()
+        compose.onAllNodesWithText("Continente Bom Dia").onLast().assertIsDisplayed()
+        compose.onAllNodesWithText("Lidl Lisboa").onLast().performScrollTo().performClick()
         assertEquals(listOf(11L), opened)
         compose.onNodeWithText("Ver todos em Movimentos").performScrollTo().performClick()
         assertEquals(1, seeAll)
+    }
+
+    @Test
+    fun withProjectionSaysWhereTheMonthWillEnd() {
+        show(sampleDetailState(budget = NearBudget))
+
+        compose.onNodeWithText("Ritmo do mês").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Vais acabar em ~63 €").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Onde mais gastas").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Disponível").assertIsDisplayed()
+        compose.onNodeWithText("Por dia até ao fim").assertIsDisplayed()
+        compose.onNodeWithText("Média").assertIsDisplayed()
+    }
+
+    @Test
+    fun theProjectionIsRoundedToTheEuroInTheText() {
+        show(sampleDetailState().copy(projectionCents = 36_000))
+
+        compose.onNodeWithText("Vais acabar em ~360 €").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun aboveTheBudgetSaysHowMuchWasOverAndHasNoPerDay() {
+        show(sampleDetailState(BudgetProgress(Groceries.id, spentCents = 6_110, limitCents = 5_000)))
+
+        compose.onNodeWithText("Passaste 11,10 €").assertIsDisplayed()
+        compose.onNodeWithText("Disponível").assertDoesNotExist()
+        compose.onNodeWithText("Por dia até ao fim").assertDoesNotExist()
+    }
+
+    private fun ringState(spent: Long, limit: Long) = run {
+        show(sampleDetailState(BudgetProgress(Groceries.id, spentCents = spent, limitCents = limit)))
+        compose.onNode(hasContentDescription("Orçamento", substring = true))
+    }
+
+    @Test
+    fun theRingSaysOverNearAndAtTheLimitToScreenReaders() {
+        ringState(10_050, 10_000).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Acima do limite"))
+    }
+
+    @Test
+    fun theRingSaysNearTheLimit() {
+        ringState(6_110, 7_000).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Perto do limite"))
+    }
+
+    @Test
+    fun theRingSaysAtTheLimit() {
+        ringState(7_000, 7_000).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "No limite"))
+    }
+
+    @Test
+    fun theRingSaysNothingMoreWellWithinTheLimit() {
+        ringState(1_000, 7_000).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+    }
+
+    @Test
+    fun aPastMonthHasNoProjectionNorPerDay() {
+        show(sampleDetailState(budget = NearBudget).copy(projectionCents = null, perDayLeftCents = null))
+
+        compose.onNodeWithText("Vais acabar em", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Por dia até ao fim").assertDoesNotExist()
+        compose.onNodeWithText("Ritmo do mês").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun withoutABudgetTheHeroHasTheAverageAndTheDifferenceToIt() {
+        show(sampleDetailState())
+
+        compose.onNodeWithText("Média").assertIsDisplayed()
+        compose.onNodeWithText("52,40 €").assertIsDisplayed()
+        compose.onNodeWithText("Disponível").assertDoesNotExist()
+        compose.onNodeWithText("Por dia até ao fim").assertDoesNotExist()
+    }
+
+    @Test
+    fun anIncomeCategoryHasNoRingProjectionOrPace() {
+        show(sampleDetailState().copy(category = Salary, daily = emptyList(), projectionCents = null, merchants = emptyList()))
+
+        compose.onNodeWithText("Ritmo do mês").assertDoesNotExist()
+        compose.onNodeWithText("Onde mais gastas").assertDoesNotExist()
+        compose.onNodeWithText("Vais acabar em", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Orçamento").assertDoesNotExist()
     }
 
     @Test
@@ -82,7 +171,7 @@ class CategoryDetailTest {
         show(sampleDetailState())
 
         compose.onNodeWithText("Remover orçamento").assertDoesNotExist()
-        compose.onNodeWithText("Definir orçamento").performScrollTo().performClick()
+        compose.onNodeWithText("Orçamento").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Gravar"))
         compose.onNode(hasSetTextAction()).performTextInput("250,00")
         compose.onNodeWithText("Gravar").performClick()
@@ -95,7 +184,7 @@ class CategoryDetailTest {
     fun aValueThatIsNotAboveZeroIsRefused() {
         show(sampleDetailState())
 
-        compose.onNodeWithText("Definir orçamento").performScrollTo().performClick()
+        compose.onNodeWithText("Orçamento").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Gravar"))
         compose.onNode(hasSetTextAction()).performTextInput("0")
         compose.onNodeWithText("Gravar").performClick()
@@ -115,9 +204,7 @@ class CategoryDetailTest {
     fun withABudgetShowsItsProgressAndCanRemoveIt() {
         show(sampleDetailState(budget = NearBudget))
 
-        compose.onNodeWithText("Orçamento: 61,10 € de 70,00 €").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Definir orçamento").assertDoesNotExist()
-        compose.onNodeWithText("Orçamento: 61,10 € de 70,00 €").performClick()
+        compose.onNodeWithText("Orçamento").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Remover orçamento"))
         // The field starts with the current limit.
         compose.onNode(hasSetTextAction() and hasText("70")).assertExists()
@@ -133,7 +220,6 @@ class CategoryDetailTest {
         show(sampleDetailState().copy(category = Salary))
 
         compose.onNode(hasText("Ordenado") and isHeading()).assertIsDisplayed()
-        compose.onNodeWithText("Definir orçamento").assertDoesNotExist()
     }
 
     @Test
@@ -143,7 +229,7 @@ class CategoryDetailTest {
 
         compose.onNodeWithText("+300,00 €").assertIsDisplayed()
         compose.onNodeWithText("Média", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Definir orçamento").assertDoesNotExist()
+        compose.onNodeWithText("Orçamento").assertDoesNotExist()
     }
 
     @Test

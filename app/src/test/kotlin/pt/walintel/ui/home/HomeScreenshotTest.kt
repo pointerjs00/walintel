@@ -16,7 +16,7 @@ import pt.walintel.ui.theme.ThemeMode
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** Início inside the app shell (floating bar included), as on a phone. */
+/** Início inside the app shell (navigation bar included), as on a phone. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w400dp-h860dp-xhdpi")
@@ -66,7 +66,7 @@ class HomeScreenshotTest {
 
     @Test
     fun manyCategoriesEndDark() = capture(manyCategoriesState(), ThemeMode.DARK, "home_many_categories_end_dark") {
-        // Scrolled to the end: «Por classificar», «Outras» and «Importar» above the floating bar.
+        // Scrolled to the end: «Por classificar», «Outras» and «Importar» above the bar.
         scrollToEnd()
     }
 

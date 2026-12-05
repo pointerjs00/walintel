@@ -28,6 +28,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import pt.walintel.core.format.formatEuros
+import pt.walintel.core.analysis.RecurringState
+import pt.walintel.core.statement.Account
 import pt.walintel.core.statement.TransactionKind
 import pt.walintel.data.CategoryRepository
 import pt.walintel.data.Direction
@@ -44,6 +46,8 @@ import pt.walintel.data.own
 import pt.walintel.data.testSeeder
 import pt.walintel.data.testTransaction
 import pt.walintel.ui.home.analysisRepository
+import pt.walintel.ui.navigation.AnalysisPage
+import pt.walintel.ui.navigation.AnalysisPageRoute
 import pt.walintel.ui.theme.WalIntelTheme
 import java.time.LocalDate
 import java.time.YearMonth
@@ -132,7 +136,6 @@ class AnalysisScreenTest {
             ),
         )
         val navigation = AnalysisNavigation(
-            openSettings = {},
             openTransactions = { filter, day -> opened += filter to day },
             openCategory = { _, _ -> },
             month = { month },
@@ -144,49 +147,117 @@ class AnalysisScreenTest {
         }
     }
 
+    /** A page of Análise over the real view model, for [month] (as its route says). */
+    private fun startPage(page: AnalysisPage, month: YearMonth = november) {
+        val viewModel = store.own(
+            AnalysisViewModel(
+                initialMonth = month,
+                transactions = TransactionRepository(db),
+                analysis = analysisRepository(db, appScope),
+                recurring = RecurringRepository(db.recurringStateDao()),
+                tips = TipRepository(db.dismissedTipDao(), TestClock),
+            ),
+        )
+        val navigation = AnalysisPageNavigation(
+            onBack = { backs++ },
+            openTransactions = { filter, day -> opened += filter to day },
+            openCategory = { _, _ -> },
+        )
+        compose.setContent {
+            WalIntelTheme {
+                AnalysisPageDestination(AnalysisPageRoute(page, month), PaddingValues(), navigation, viewModel)
+            }
+        }
+    }
+
+    private var backs = 0
+
     private fun waitFor(text: String) = compose.waitUntilAtLeastOneExists(hasText(text), timeoutMillis = 5_000)
 
     private fun waitForCount(text: String, count: Int) =
         compose.waitUntil(5_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().size == count }
 
     @Test
-    fun threeMonthsShowTheSectionsWithData() {
+    fun theOverviewShowsTheSummaryTheMonthsAndTheFourEntries() {
         insert(september, october, november)
         start()
-        waitFor("Onde gastas mais")
+        waitFor("Últimos 6 meses")
 
         compose.onNodeWithText("Novembro 2026").assertExists()
-        for (title in listOf(
-            "Últimos 6 meses", "Pequenos gastos", "Pagamentos fixos", "Reembolsos e devoluções",
-            "Por dia da semana", "Saldo ao longo do tempo",
-        )) {
-            compose.onNodeWithText(title).assertExists()
+        for (entry in listOf("Gastos", "Fixos", "Acertos", "Saldo")) {
+            compose.onNode(hasText(entry) and hasClickAction()).performScrollTo().assertExists()
         }
+        // The sections now live on their pages.
+        for (title in listOf("Onde mais gastas", "Pequenos gastos", "Pagamentos fixos", "Por dia da semana")) {
+            compose.onNodeWithText(title).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun spendingPageShowsMerchantsSmallSpendsAndWeekdays() {
+        insert(september, october, november)
+        startPage(AnalysisPage.SPENDING)
+        waitFor("Onde mais gastas")
+
+        compose.onNodeWithText("Gastos").assertExists()
+        for (title in listOf("Pequenos gastos", "Por dia da semana")) compose.onNodeWithText(title).assertExists()
         compose.onNodeWithText("Mercado").assertExists()
-        compose.onNodeWithText("1 visita · média 50,00\u00A0€").assertExists()
-        compose.onNodeWithText("Compras até 5,00\u00A0€").assertExists()
+        compose.onNodeWithText("1 visita · média 50,00 €").assertExists()
+        compose.onNodeWithText("Compras até 5,00 €").assertExists()
+        compose.onNodeWithText("Pagamentos fixos").assertDoesNotExist()
+    }
+
+    @Test
+    fun settlePageShowsTheRefunds() {
+        insert(september, october, november)
+        startPage(AnalysisPage.SETTLE)
+        waitFor("Reembolsos e devoluções")
         compose.onNodeWithText("1 por ligar").assertExists()
+    }
+
+    @Test
+    fun balancePageShowsTheBalanceAndNoBettingWithoutBets() {
+        insert(september, october, november)
+        startPage(AnalysisPage.BALANCE)
+        waitFor("Saldo ao longo do tempo")
         // No betting category has movements.
         compose.onNodeWithText("Apostas").assertDoesNotExist()
     }
 
     @Test
-    fun withOneMonthTheSectionsThatNeedHistoryStayHidden() {
+    fun withOneMonthTheHistoryIsHiddenButTheEntriesStay() {
         insert(november)
         start()
-        waitFor("Onde gastas mais")
-
-        compose.onNodeWithText("Pequenos gastos").assertExists()
+        compose.waitUntilAtLeastOneExists(hasText("Fixos") and hasClickAction(), timeoutMillis = 5_000)
         compose.onNodeWithText("Últimos 6 meses").assertDoesNotExist()
+        // The entries stay, saying there is nothing for them.
+        compose.onNode(hasText("Fixos") and hasClickAction()).performScrollTo().assertExists()
+        compose.onAllNodesWithText("Sem dados neste mês").onFirst().assertExists()
+    }
+
+    @Test
+    fun withOneMonthTheBalancePageHasNothingToShow() {
+        insert(november)
+        startPage(AnalysisPage.BALANCE)
+        waitFor("Sem dados neste mês")
         compose.onNodeWithText("Saldo ao longo do tempo").assertDoesNotExist()
+    }
+
+    @Test
+    fun aFixedPageForAMonthWithoutFixedCostsSaysSoAndKeepsTheBackArrow() {
+        insert(november)
+        startPage(AnalysisPage.FIXED)
+        waitFor("Sem dados neste mês")
         compose.onNodeWithText("Pagamentos fixos").assertDoesNotExist()
-        compose.onNodeWithText("A este ritmo dá", substring = true).assertDoesNotExist()
+
+        compose.onNodeWithContentDescription("Voltar").performClick()
+        assertEquals(1, backs)
     }
 
     @Test
     fun confirmingAFixedCostMovesItToTheConfirmedAndIgnoringTakesItOut() {
         insert(september, october, november)
-        start()
+        startPage(AnalysisPage.FIXED)
         waitFor("Pagamentos fixos")
         // The gym (the largest) and the streaming are both candidates.
         waitForCount("Confirmar", 2)
@@ -198,16 +269,16 @@ class AnalysisScreenTest {
         compose.onNodeWithContentDescription("Confirmar Streaming").assertExists()
         compose.onNodeWithContentDescription("Ignorar Streaming").assertExists()
         waitForCount("Confirmar", 1)
-        // Streaming shows as a merchant and as a fixed cost.
-        compose.onAllNodesWithText("Streaming").fetchSemanticsNodes().let { assertEquals(2, it.size) }
+        // The merchants are on another page: Streaming shows once, as a fixed cost.
+        compose.onAllNodesWithText("Streaming").fetchSemanticsNodes().let { assertEquals(1, it.size) }
 
         compose.onNodeWithText("Ignorar").performScrollTo().performClick()
 
-        waitForCount("Streaming", 1)
+        waitForCount("Streaming", 0)
         compose.onNodeWithText("Confirmar").assertDoesNotExist()
 
         compose.onNodeWithText("Ver ignorados").performScrollTo().performClick()
-        waitForCount("Streaming", 2)
+        waitForCount("Streaming", 1)
         compose.onNodeWithContentDescription("Reativar Streaming").assertExists()
         compose.onNodeWithText("Reativar").performScrollTo().performClick()
         waitForCount("Confirmar", 1)
@@ -254,7 +325,6 @@ class AnalysisScreenTest {
                     state = sampleAnalysisState().copy(analysis = null, failed = true),
                     contentPadding = PaddingValues(),
                     onShowMonth = {},
-                    onOpenSettings = {},
                     onImport = {},
                 )
             }
@@ -263,26 +333,140 @@ class AnalysisScreenTest {
         compose.onNodeWithText("Não consegui calcular a análise. Tenta outra vez daqui a pouco.").assertIsDisplayed()
     }
 
+    private val dismissTip = hasContentDescription("Dispensar a dica")
+
     @Test
-    fun showsThreeTipsAndTheRestBehindSeeAll() {
+    fun theOverviewHighlightsTheFirstTipAndSeeAllOpensThePage() {
         val state = sampleAnalysisState()
         val tips = state.analysis!!.tips
+        val pages = mutableListOf<AnalysisPage>()
         compose.setContent {
             WalIntelTheme {
-                AnalysisScreen(state = state, contentPadding = PaddingValues(), onShowMonth = {}, onOpenSettings = {}, onImport = {})
+                AnalysisScreen(
+                    state = state,
+                    contentPadding = PaddingValues(),
+                    onShowMonth = {},
+                    onImport = {},
+                    onOpenPage = { pages += it },
+                )
             }
         }
         assertEquals(6, tips.size)
         compose.waitForIdle()
-        assertEquals(3, compose.onAllNodes(hasContentDescription("Dispensar a dica")).fetchSemanticsNodes().size)
-        // The section title says «Dicas»: the cards do not repeat «Dica».
-        compose.onNodeWithText("Dica").assertDoesNotExist()
+        // One card, not the list.
+        assertEquals(1, compose.onAllNodes(dismissTip).fetchSemanticsNodes().size)
 
         compose.onNodeWithText("Ver todas (6)").performScrollTo().performClick()
+
+        assertEquals(listOf(AnalysisPage.TIPS), pages)
+    }
+
+    @Test
+    fun theTipsPageShowsEveryTip() {
+        val state = sampleAnalysisState()
+        compose.setContent {
+            WalIntelTheme { AnalysisPageScreen(AnalysisPage.TIPS, state, PaddingValues(), onBack = {}) }
+        }
         compose.waitForIdle()
 
-        assertEquals(6, compose.onAllNodes(hasContentDescription("Dispensar a dica")).fetchSemanticsNodes().size)
+        compose.onNodeWithText("Dicas").assertIsDisplayed()
+        assertEquals(6, compose.onAllNodes(dismissTip).fetchSemanticsNodes().size)
         compose.onNodeWithText("Ver todas (6)").assertDoesNotExist()
+    }
+
+    @Test
+    fun anEntryOpensItsPage() {
+        val pages = mutableListOf<AnalysisPage>()
+        compose.setContent {
+            WalIntelTheme {
+                AnalysisScreen(
+                    state = sampleAnalysisState(),
+                    contentPadding = PaddingValues(),
+                    onShowMonth = {},
+                    onImport = {},
+                    onOpenPage = { pages += it },
+                )
+            }
+        }
+        for (entry in listOf("Gastos", "Fixos", "Acertos", "Saldo")) {
+            compose.onNode(hasText(entry) and hasClickAction()).performScrollTo().performClick()
+        }
+        assertEquals(
+            listOf(AnalysisPage.SPENDING, AnalysisPage.FIXED, AnalysisPage.SETTLE, AnalysisPage.BALANCE),
+            pages,
+        )
+    }
+
+    @Test
+    fun entriesSummarizeTheirArea() {
+        show(sampleAnalysisState())
+
+        // Literals from the fixture: the top category, the 3 confirmed fixed costs
+        // (550,00 + 30,00 + 10,99; the 2 candidates are not «ativos»), no open balances, the
+        // checking balance after the last movement.
+        compose.onNodeWithText("Casa e contas · 587,00 €").performScrollTo().assertExists()
+        compose.onNodeWithText("590,99 €/mês · 3 ativos").performScrollTo().assertExists()
+        // Nobody is owed anything in the sample, but it has refunds to link.
+        compose.onNodeWithText("Tudo acertado").performScrollTo().assertExists()
+        compose.onNodeWithText("3.666,13 €").performScrollTo().assertExists()
+    }
+
+    @Test
+    fun aPageSaysWhichMonthItIs() {
+        showPage(AnalysisPage.SPENDING, sampleAnalysisState())
+
+        compose.onNodeWithText("Novembro 2026").assertExists()
+    }
+
+    @Test
+    fun oneActiveFixedCostIsSingular() {
+        val state = sampleAnalysisState()
+        val analysis = state.analysis!!
+        val one = analysis.recurring.filter { it.second == RecurringState.CONFIRMED }.take(1)
+        show(state.copy(analysis = analysis.copy(recurring = one)))
+
+        val monthly = formatEuros(one.single().first.monthlyCents).removeSuffix(" €")
+        compose.onNodeWithText("$monthly €/mês · 1 ativo").performScrollTo().assertExists()
+    }
+
+    @Test
+    fun theSummaryDoesNotPrintANegativeSobrouWhenSpendingExceededIncome() {
+        val state = sampleAnalysisState()
+        val analysis = state.analysis!!
+        show(state.copy(analysis = analysis.copy(summary = analysis.summary.copy(inCents = 100_000, outCents = 130_000))))
+
+        compose.onNodeWithText("Gastaste mais do que entrou").assertExists()
+        compose.onNodeWithText("Sobrou").assertDoesNotExist()
+    }
+
+    @Test
+    fun inTheFirstImportedMonthTheBalanceEntryHasNoDataLikeItsPage() {
+        val state = sampleAnalysisState()
+        val analysis = state.analysis!!
+        // The balances start in the month itself: no history, so the page shows nothing.
+        val firstMonth = analysis.copy(
+            balances = mapOf(Account.CHECKING to listOf(analysis.month.atDay(2) to 100_000L)),
+            bettingAllTime = null,
+        )
+        show(state.copy(analysis = firstMonth))
+
+        compose.onNodeWithText("1.000,00 €").assertDoesNotExist()
+        compose.onNode(hasText("Saldo") and hasText("Sem dados neste mês") and hasClickAction()).performScrollTo().assertExists()
+        assertEquals(false, pageHasContent(AnalysisPage.BALANCE, firstMonth))
+    }
+
+    @Test
+    fun theSettleEntrySaysWhoOwesTheMost() {
+        show(peopleAnalysisState())
+        compose.onNodeWithText("Mãe deve-te 23,40 €").performScrollTo().assertExists()
+    }
+
+    @Test
+    fun anEntryWithNothingSaysSo() {
+        val state = sampleAnalysisState()
+        show(state.copy(analysis = state.analysis!!.copy(recurring = emptyList())))
+        compose.onNode(hasText("Fixos") and hasClickAction()).performScrollTo().assertExists()
+        compose.onAllNodesWithText("Sem dados neste mês").onFirst().assertExists()
     }
 
     @Test
@@ -298,7 +482,7 @@ class AnalysisScreenTest {
     fun theLatestMonthHasNoRecapLink() {
         insert(september, october, november)
         start()
-        waitFor("Onde gastas mais")
+        waitFor("Últimos 6 meses")
         compose.onNodeWithText("Ver o resumo", substring = true).assertDoesNotExist()
     }
 
@@ -306,8 +490,8 @@ class AnalysisScreenTest {
     fun weekdayAveragesSayWhereTheyStartWithLessThanThreeMonths() {
         // From 1 September to 10 November: 71 days, so not «the last 3 months».
         insert(september, october, november)
-        start()
-        waitFor("Onde gastas mais")
+        startPage(AnalysisPage.SPENDING)
+        waitFor("Onde mais gastas")
         compose.onNodeWithText("Média desde 1 set").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Média dos últimos 3 meses").assertDoesNotExist()
     }
@@ -317,25 +501,48 @@ class AnalysisScreenTest {
         insert(september, october, november)
         start(month = october)
         waitFor("Outubro 2026")
-        // October has no transfer to link.
-        waitFor("Onde gastas mais")
-        compose.onNodeWithText("1 por ligar").assertDoesNotExist()
+        waitFor("Ver o resumo de outubro")
     }
 
     @Test
-    fun merchantsRefundsAndDaysOpenTheMovements() {
+    fun aPageLoadsTheMonthOfItsRoute() {
         insert(september, october, november)
-        start()
-        waitFor("Onde gastas mais")
+        startPage(AnalysisPage.SETTLE, october)
+        // October has no transfer to link and nobody owes anything: its page has nothing
+        // (November's has).
+        waitFor("Sem dados neste mês")
+        compose.onNodeWithText("Reembolsos e devoluções").assertDoesNotExist()
+    }
+
+    @Test
+    fun merchantsAndDaysOpenTheMovements() {
+        insert(september, october, november)
+        startPage(AnalysisPage.SPENDING)
+        waitFor("Onde mais gastas")
 
         compose.onNodeWithText("Mercado").performScrollTo().performClick()
-        compose.onNodeWithText("1 por ligar").performScrollTo().performClick()
         compose.onNode(hasContentDescription("10 nov:", substring = true) and hasClickAction())
             .performScrollTo().performClick()
 
         assertEquals(
             listOf(
                 TransactionFilter(text = "Mercado", month = november) to null,
+                TransactionFilter(month = november) to LocalDate.of(2026, 11, 10),
+            ),
+            opened,
+        )
+    }
+
+    @Test
+    fun theRefundsToLinkOpenTheMovements() {
+        insert(september, october, november)
+        startPage(AnalysisPage.SETTLE)
+        waitFor("1 por ligar")
+
+        compose.onNodeWithText("1 por ligar").performScrollTo().performClick()
+
+        assertEquals(
+            listOf<Pair<TransactionFilter, LocalDate?>>(
                 TransactionFilter(
                     uncategorizedOnly = true,
                     month = november,
@@ -344,26 +551,42 @@ class AnalysisScreenTest {
                     unlinkedOnly = true,
                     noPerson = true,
                 ) to null,
-                TransactionFilter(month = november) to LocalDate.of(2026, 11, 10),
             ),
             opened,
         )
     }
 
-    /** The screen alone over [state]. */
+    /** The overview alone over [state]. */
     private fun show(state: AnalysisUiState) {
         compose.setContent {
             WalIntelTheme {
-                AnalysisScreen(state = state, contentPadding = PaddingValues(), onShowMonth = {}, onOpenSettings = {}, onImport = {})
+                AnalysisScreen(state = state, contentPadding = PaddingValues(), onShowMonth = {}, onImport = {})
             }
         }
     }
+
+    /** The page alone over [state]. */
+    private fun showPage(page: AnalysisPage, state: AnalysisUiState) {
+        compose.setContent {
+            WalIntelTheme {
+                AnalysisPageScreen(
+                    page,
+                    state,
+                    PaddingValues(),
+                    onBack = {},
+                    onOpenTransactions = { filter, day -> opened += filter to day },
+                )
+            }
+        }
+    }
+
+    private fun String.nbsp() = replace(' ', ' ')
 
     private val cardChart = hasContentDescription("no fim ${formatEuros(cardBalances().last().second)}", substring = true)
 
     @Test
     fun balanceChartSwitchesAccount() {
-        show(twoAccountsAnalysisState())
+        showPage(AnalysisPage.BALANCE, twoAccountsAnalysisState())
 
         compose.onNodeWithText("Saldo ao longo do tempo").performScrollTo()
         compose.onNodeWithText("Conta à ordem").assertExists()
@@ -378,7 +601,7 @@ class AnalysisScreenTest {
 
     @Test
     fun invalidCardBalanceShowsNote() {
-        show(twoAccountsAnalysisState(valid = false))
+        showPage(AnalysisPage.BALANCE, twoAccountsAnalysisState(valid = false))
 
         compose.onNodeWithText("Cartão refeição").performScrollTo().performClick()
 
@@ -388,7 +611,7 @@ class AnalysisScreenTest {
 
     @Test
     fun withOneAccountTheBalanceHasNoChoice() {
-        show(sampleAnalysisState())
+        showPage(AnalysisPage.BALANCE, sampleAnalysisState())
 
         compose.onNodeWithText("Saldo ao longo do tempo").assertExists()
         compose.onNodeWithText("Cartão refeição").assertDoesNotExist()
@@ -396,21 +619,16 @@ class AnalysisScreenTest {
     }
 
     @Test
-    fun settleSectionTexts() {
-        compose.setContent {
-            WalIntelTheme {
-                AnalysisScreen(
-                    state = peopleAnalysisState(),
-                    contentPadding = PaddingValues(),
-                    onShowMonth = {},
-                    onOpenSettings = {},
-                    onImport = {},
-                    onOpenTransactions = { filter, day -> opened += filter to day },
-                )
-            }
-        }
+    fun theBalancePageAlsoShowsTheBettingBalance() {
+        showPage(AnalysisPage.BALANCE, sampleAnalysisState())
+        compose.onNodeWithText("Apostas").performScrollTo().assertExists()
+    }
 
-        compose.onNodeWithText("Acertos").performScrollTo().assertIsDisplayed()
+    @Test
+    fun settlePageTexts() {
+        showPage(AnalysisPage.SETTLE, peopleAnalysisState())
+
+        compose.onAllNodesWithText("Acertos").onFirst().assertIsDisplayed()
         compose.onNodeWithText("A Mãe deve-te 23,40 €").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Contas certas com a Avó").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Deves 5,00 € ao Pai").performScrollTo().assertIsDisplayed()
@@ -420,9 +638,17 @@ class AnalysisScreenTest {
     }
 
     @Test
-    fun withoutPeopleThereIsNoSettleSection() {
-        show(sampleAnalysisState())
+    fun withoutPeopleTheSettlePageHasNoBalances() {
+        showPage(AnalysisPage.SETTLE, sampleAnalysisState())
         compose.onNodeWithText("Reembolsos e devoluções").performScrollTo()
-        compose.onNodeWithText("Acertos").assertDoesNotExist()
+        compose.onNodeWithText("deve-te", substring = true).assertDoesNotExist()
     }
+
+    @Test
+    fun fixedPageWithoutFixedCostsSaysSo() {
+        val state = sampleAnalysisState()
+        showPage(AnalysisPage.FIXED, state.copy(analysis = state.analysis!!.copy(recurring = emptyList())))
+        compose.onNodeWithText("Sem dados neste mês").assertIsDisplayed()
+    }
+
 }

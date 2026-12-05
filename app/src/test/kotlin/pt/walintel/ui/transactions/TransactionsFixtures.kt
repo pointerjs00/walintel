@@ -166,6 +166,7 @@ internal fun detailViewModel(db: WalIntelDatabase, appScope: CoroutineScope, clo
         transactions = TransactionRepository(db),
         categories = CategoryRepository(db),
         learner = learner,
+        rules = RuleRepository(db, TestClock),
         refunds = RefundRepository(db, learner),
         people = PersonRepository(db, learner),
         appScope = appScope,

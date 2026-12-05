@@ -11,6 +11,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import pt.walintel.ui.catalog.CATALOG_CARDS_TAG
 import pt.walintel.ui.catalog.CATALOG_CHARTS_TAG
 import pt.walintel.ui.catalog.DesignCatalog
 import pt.walintel.ui.theme.ThemeMode
@@ -35,12 +36,20 @@ class DesignCatalogScreenshotTest {
     @Test
     fun chartsLight() = captureCharts(ThemeMode.LIGHT, "design_catalog_charts_light")
 
-    private fun captureCharts(mode: ThemeMode, name: String) {
+    @Test
+    fun cardsDark() = captureSection(CATALOG_CARDS_TAG, ThemeMode.DARK, "design_catalog_cards_dark")
+
+    @Test
+    fun cardsLight() = captureSection(CATALOG_CARDS_TAG, ThemeMode.LIGHT, "design_catalog_cards_light")
+
+    private fun captureCharts(mode: ThemeMode, name: String) = captureSection(CATALOG_CHARTS_TAG, mode, name)
+
+    private fun captureSection(tag: String, mode: ThemeMode, name: String) {
         compose.setContent { WalIntelTheme(mode) { DesignCatalog() } }
-        compose.onNodeWithTag(CATALOG_CHARTS_TAG).performScrollTo()
+        compose.onNodeWithTag(tag).performScrollTo()
         compose.waitForIdle()
         presentScreen()
-        compose.onNodeWithTag(CATALOG_CHARTS_TAG).captureRoboImage("src/test/screenshots/$name.png")
+        compose.onNodeWithTag(tag).captureRoboImage("src/test/screenshots/$name.png")
     }
 
     private fun capture(mode: ThemeMode, name: String) {

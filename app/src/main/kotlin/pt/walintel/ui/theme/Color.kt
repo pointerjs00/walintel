@@ -120,6 +120,37 @@ fun walLightScheme(): ColorScheme = lightColorScheme(
     onError = Color.White,
 )
 
+/**
+ * One highlight family for the spotlight cards: a soft [container], the [strong] hue for the
+ * eyebrow, and the [text] and [muted] colours for the title and detail. Every text colour has at
+ * least 4.5:1 against its [container].
+ */
+@Immutable
+data class SpotlightColors(val container: Color, val strong: Color, val text: Color, val muted: Color)
+
+/** The four highlight families, in the light or the dark theme. */
+@Immutable
+data class SpotlightPalette(
+    val amber: SpotlightColors,
+    val green: SpotlightColors,
+    val cyan: SpotlightColors,
+    val violet: SpotlightColors,
+)
+
+private val LightSpotlight = SpotlightPalette(
+    amber = SpotlightColors(Color(0xFFFFF1CF), Color(0xFF92400E), Color(0xFF0E1116), Color(0xFF4B4538)),
+    green = SpotlightColors(Color(0xFFDDF5E7), Color(0xFF047857), Color(0xFF0E1116), Color(0xFF3F5247)),
+    cyan = SpotlightColors(Color(0xFFD7F2F8), Color(0xFF0E7490), Color(0xFF0E1116), Color(0xFF3D5159)),
+    violet = SpotlightColors(Color(0xFFE8E4FF), Color(0xFF5B49E0), Color(0xFF0E1116), Color(0xFF494566)),
+)
+
+private val DarkSpotlight = SpotlightPalette(
+    amber = SpotlightColors(Color(0xFF3A2C0C), Color(0xFFFBBF24), Color(0xFFF2F4F8), Color(0xFFD2C8AE)),
+    green = SpotlightColors(Color(0xFF0F3325), Color(0xFF6EE7B7), Color(0xFFF2F4F8), Color(0xFFB4D2C3)),
+    cyan = SpotlightColors(Color(0xFF0F3540), Color(0xFF67E0F2), Color(0xFFF2F4F8), Color(0xFFB0D0D8)),
+    violet = SpotlightColors(Color(0xFF2B2660), Color(0xFFB8AEFF), Color(0xFFF2F4F8), Color(0xFFC6C2E6)),
+)
+
 /** Colours the Material scheme has no slot for. Read them through [WalTheme.colors]. */
 @Immutable
 data class WalColors(
@@ -128,6 +159,7 @@ data class WalColors(
     val warning: Color,
     val brand: Brush,
     val categories: List<Color>,
+    val spotlight: SpotlightPalette,
 )
 
 private val BrandGradient = Brush.linearGradient(listOf(WalPalette.BrandA, WalPalette.BrandB))
@@ -138,6 +170,7 @@ internal val DarkWalColors = WalColors(
     warning = WalPalette.Warning,
     brand = BrandGradient,
     categories = WalPalette.CategoryColors,
+    spotlight = DarkSpotlight,
 )
 
 internal val LightWalColors = WalColors(
@@ -146,6 +179,7 @@ internal val LightWalColors = WalColors(
     warning = WalPalette.WarningOnLight,
     brand = BrandGradient,
     categories = WalPalette.CategoryColors,
+    spotlight = LightSpotlight,
 )
 
 val LocalWalColors = staticCompositionLocalOf { DarkWalColors }

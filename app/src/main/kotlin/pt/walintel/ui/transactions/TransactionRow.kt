@@ -7,6 +7,10 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -66,8 +70,15 @@ fun TransactionRow(
     val name = remember(tx.kind, tx.merchant, tx.counterparty) { displayName(tx) }
     val credit = tx.amountCents > 0
     val amount = formatEuros(tx.amountCents, signed = credit)
+    val uncategorized = item.category == null
     val categoryName = item.category?.name ?: stringResource(R.string.transactions_uncategorized)
-    val description = stringResource(R.string.transactions_row_description, name, categoryName, amount, day)
+    val baseDescription = stringResource(R.string.transactions_row_description, name, categoryName, amount, day)
+    // The tag is plain text, which the row's description replaces for screen readers: say the account.
+    val description = if (tx.account == Account.MEAL_CARD) {
+        baseDescription + ", " + stringResource(Account.MEAL_CARD.label)
+    } else {
+        baseDescription
+    }
     val openLabel = stringResource(R.string.transactions_open_detail)
     val selectLabel = stringResource(R.string.selection_select)
     val motion = MaterialTheme.motionScheme
@@ -101,24 +112,24 @@ fun TransactionRow(
             label = "rowAvatar",
         ) { avatar -> if (avatar == null) Check() else Avatar(avatar.category) }
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    // Shrinks before the indicator does.
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (tx.account == Account.MEAL_CARD) MealCardIndicator()
-            }
             Text(
-                categoryName,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                name,
+                style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    categoryName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (uncategorized) WalTheme.colors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    // Shrinks before the tag does.
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (tx.account == Account.MEAL_CARD) MealCardTag()
+            }
         }
         Text(
             amount,
@@ -129,12 +140,24 @@ fun TransactionRow(
     }
 }
 
-/** Marks a meal card movement: a small symbol, read as «Cartão refeição». */
+/** Marks a meal card movement: a small tag with the account's name, «Cartão refeição». */
 @Composable
-private fun MealCardIndicator() {
-    val description = stringResource(Account.MEAL_CARD.label)
-    Box(Modifier.semantics { contentDescription = description }) {
-        Symbol(MEAL_CARD_SYMBOL, tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 16.dp)
+private fun MealCardTag() {
+    Row(
+        Modifier
+            .clip(MaterialTheme.shapes.extraSmall)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Symbol(MEAL_CARD_SYMBOL, tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 12.dp)
+        Text(
+            stringResource(Account.MEAL_CARD.label),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }
 
@@ -154,9 +177,69 @@ private fun Check() {
 
 @Composable
 private fun Avatar(category: CategoryEntity?) {
+    if (category == null) {
+        UncategorizedAvatar()
+        return
+    }
     val palette = WalTheme.colors.categories
     CategoryAvatar(
-        icon = category?.icon,
-        color = category?.let { palette[it.colorIndex.mod(palette.size)] },
+        icon = category.icon,
+        color = palette[category.colorIndex.mod(palette.size)],
     )
+}
+
+/** The avatar of a movement still to classify: a dashed outline with a «?», in the warning colour. */
+@Composable
+private fun UncategorizedAvatar() {
+    val warning = WalTheme.colors.warning
+    val stroke = 1.5.dp
+    Box(
+        Modifier
+            .size(40.dp)
+            .drawBehind {
+                drawCircle(
+                    color = warning,
+                    radius = (size.minDimension - stroke.toPx()) / 2,
+                    style = Stroke(
+                        width = stroke.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())),
+                    ),
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("?", style = MaterialTheme.typography.titleMedium, color = warning)
+    }
+}
+
+/**
+ * Wraps one row of a day so the day's rows read as one card (`surfaceContainer`, 22 dp corners on
+ * the outer edges): [position] of [count], with a thin divider between rows. For the items of a
+ * lazy list, which has no single container for a whole day.
+ */
+@Composable
+fun DayCardRow(position: Int, count: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val corner = 22.dp
+    val first = position == 0
+    val last = position == count - 1
+    val shape = RoundedCornerShape(
+        topStart = if (first) corner else 0.dp,
+        topEnd = if (first) corner else 0.dp,
+        bottomStart = if (last) corner else 0.dp,
+        bottomEnd = if (last) corner else 0.dp,
+    )
+    Column(
+        modifier
+            .padding(horizontal = 16.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        if (!first) {
+            HorizontalDivider(
+                Modifier.padding(start = 70.dp, end = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            )
+        }
+        content()
+    }
 }

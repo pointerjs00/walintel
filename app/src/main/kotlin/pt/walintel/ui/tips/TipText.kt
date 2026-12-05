@@ -123,3 +123,16 @@ fun Tip.categoryTarget(): Pair<Long, YearMonth>? = when (this) {
     is Tip.BudgetWarning -> categoryId to month
     else -> null
 }
+
+/** The small label over [tip] on a highlight card: what the tip is about. */
+@Composable
+fun tipEyebrow(tip: Tip): String = stringResource(
+    when (tip) {
+        is Tip.Pace -> R.string.home_tip_kind_pace
+        is Tip.BudgetWarning -> R.string.home_tip_kind_budget
+        is Tip.RecurringRise, is Tip.RecurringSummary -> R.string.home_tip_kind_fixed
+        is Tip.Weekday -> R.string.home_tip_kind_weekday
+        is Tip.SmallSpendsTip -> R.string.home_tip_kind_small
+        is Tip.Betting -> R.string.home_tip_kind_betting
+    },
+)

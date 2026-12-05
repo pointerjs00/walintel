@@ -12,6 +12,7 @@ import pt.walintel.core.statement.TransactionKind
 import pt.walintel.core.tips.TipThresholds
 import pt.walintel.data.db.TransactionEntity
 import pt.walintel.data.testTransaction
+import pt.walintel.ui.navigation.AnalysisPageRoute
 import pt.walintel.ui.settings.DefaultCategoryEntities
 import java.time.LocalDate
 import java.time.YearMonth
@@ -178,10 +179,24 @@ internal fun staticAnalysis(
         state = state,
         contentPadding = padding,
         onShowMonth = {},
-        onOpenSettings = nav.openSettings,
         onImport = {},
         onOpenTransactions = nav.openTransactions,
         onOpenCategory = nav.openCategory,
+        onOpenPage = { page -> state.month?.let { nav.openPage(page, it) } },
         recapCard = recapCard,
+    )
+}
+
+/** One page of Análise showing [state], with no view model, for shell tests and screenshots. */
+internal fun staticAnalysisPage(
+    state: AnalysisUiState = sampleAnalysisState(),
+): @Composable (AnalysisPageRoute, PaddingValues, AnalysisPageNavigation) -> Unit = { route, padding, nav ->
+    AnalysisPageScreen(
+        page = route.page,
+        state = state,
+        contentPadding = padding,
+        onBack = nav.onBack,
+        onOpenTransactions = nav.openTransactions,
+        onOpenCategory = nav.openCategory,
     )
 }

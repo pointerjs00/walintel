@@ -29,7 +29,7 @@ import pt.walintel.ui.navigation.WalIntelRoot
 import pt.walintel.ui.theme.ThemeMode
 import java.time.YearMonth
 
-/** The movements screen inside the app shell (floating bar included), as on a phone. */
+/** The movements screen inside the app shell (bottom bar included), as on a phone. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w400dp-h860dp-xhdpi")

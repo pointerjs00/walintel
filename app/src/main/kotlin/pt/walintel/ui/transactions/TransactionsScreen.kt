@@ -35,7 +35,6 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.IconButton
@@ -103,7 +102,9 @@ import java.time.YearMonth
  * The movements tab, wired to its view model. The view model is created per back-stack entry
  * (the shell's ViewModelStore entry decorator) through Hilt assisted injection, so each
  * [TransactionsRoute][pt.walintel.ui.navigation.TransactionsRoute] opens with its own [filter].
- * With a [focusDay] the list opens scrolled to that day.
+ * With a [focusDay] the list opens scrolled to that day; with [openDetail], the detail of that movement opens.
+ * A movement's detail opens a rule's editor with [onOpenRule] and its shop's movements with
+ * [onSeeMerchant] (the shop's name).
  */
 @Composable
 fun TransactionsDestination(
@@ -114,13 +115,24 @@ fun TransactionsDestination(
     ),
     detailViewModel: DetailViewModel = hiltViewModel(),
     focusDay: LocalDate? = null,
+    openDetail: Long? = null,
+    onOpenRule: (Long) -> Unit = {},
+    onSeeMerchant: (String) -> Unit = {},
 ) {
+    // The detail of [openDetail] opens once: not again after closing it or coming back.
+    var detailPending by rememberSaveable { mutableStateOf(openDetail != null) }
+    LaunchedEffect(openDetail) {
+        if (openDetail != null && detailPending) {
+            detailPending = false
+            detailViewModel.open(openDetail)
+        }
+    }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val selection by viewModel.selection.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
     val import = rememberXlsxPicker()
     // The snackbar belongs to this screen (it reports what categorizing here changed), so its
-    // host is here too, lifted above the floating bar by the bottom content padding.
+    // host is here too, lifted above the bar by the bottom content padding.
     val snackbar = remember { SnackbarHostState() }
     Box(Modifier.fillMaxSize()) {
         TransactionsScreen(
@@ -157,7 +169,7 @@ fun TransactionsDestination(
                 .padding(bottom = contentPadding.calculateBottomPadding()),
         )
     }
-    TransactionDetail(detailViewModel, snackbar)
+    TransactionDetail(detailViewModel, snackbar, onOpenRule = onOpenRule, onSeeMerchant = onSeeMerchant)
     BulkCategorize(viewModel, state.categories, snackbar, state.people)
 }
 
@@ -165,8 +177,8 @@ private enum class Picker { CATEGORY, MONTH, ACCOUNT }
 
 /**
  * The movements list: search, filter chips and the movements grouped by day under sticky headers.
- * [contentPadding] (system bars and the floating bar) is applied inside the list, so rows scroll
- * behind the bar.
+ * [contentPadding] (system bars and the navigation bar) is applied inside the list, so the last
+ * row ends above the bar. Each day's rows sit in one rounded card under its header.
  *
  * With a person in the filter, [PersonHeader] sits over the list: where the user stands with
  * them, and their menu ([onDeletePerson]).
@@ -338,9 +350,9 @@ private fun TitleRow(onImport: () -> Unit, showImport: Boolean) {
             modifier = Modifier.weight(1f),
         )
         if (showImport) {
-            FilledTonalButton(onClick = onImport) {
-                Symbol("add", size = 18.dp)
-                Text(stringResource(R.string.action_import), modifier = Modifier.padding(start = 8.dp))
+            val importLabel = stringResource(R.string.transactions_import_statement)
+            IconButton(onClick = onImport, modifier = Modifier.semantics { contentDescription = importLabel }) {
+                Symbol("upload_file")
             }
         }
     }
@@ -606,13 +618,9 @@ private fun LazyListScope.days(
         val first = index
         itemsIndexed(group.items, key = { _, it -> it.transaction.id }, contentType = { _, _ -> "movement" }) { i, item ->
             val motion = MaterialTheme.motionScheme
-            TransactionRow(
-                item,
-                day = formatRelativeDay(group.day, state.today),
-                onClick = { onClick(item.transaction.id) },
-                onLongClick = { onLongClick(item.transaction.id) },
-                selecting = selection.isNotEmpty(),
-                selected = item.transaction.id in selection,
+            DayCardRow(
+                position = i,
+                count = group.items.size,
                 modifier = Modifier
                     .animateItem(
                         // The entrance fades rows in; animateItem moves them and fades them out.
@@ -621,7 +629,16 @@ private fun LazyListScope.days(
                         fadeOutSpec = motion.fastEffectsSpec(),
                     )
                     .entrance(staggerIndex(first + i)),
-            )
+            ) {
+                TransactionRow(
+                    item,
+                    day = formatRelativeDay(group.day, state.today),
+                    onClick = { onClick(item.transaction.id) },
+                    onLongClick = { onLongClick(item.transaction.id) },
+                    selecting = selection.isNotEmpty(),
+                    selected = item.transaction.id in selection,
+                )
+            }
         }
         index += group.items.size
     }
@@ -634,7 +651,7 @@ private fun DayHeader(group: DayGroup, state: TransactionsUiState, modifier: Mod
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
             .semantics(mergeDescendants = true) { heading() }
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+            .padding(start = 32.dp, end = 32.dp, top = 14.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

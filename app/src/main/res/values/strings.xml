@@ -9,16 +9,28 @@
     <string name="settings_title">Definições</string>
     <string name="action_back">Voltar</string>
     <string name="action_import">Importar</string>
+    <string name="transactions_import_statement">Importar extrato</string>
 
     <!-- Análise -->
     <string name="analysis_failed">Não consegui calcular a análise. Tenta outra vez daqui a pouco.</string>
     <string name="analysis_tips">Dicas</string>
+    <string name="analysis_entry_spending">Gastos</string>
+    <string name="analysis_entry_spending_summary">%1$s · %2$s</string>
+    <string name="analysis_entry_fixed">Fixos</string>
+    <plurals name="analysis_entry_fixed_summary">
+        <item quantity="one">%1$s €/mês · %2$d ativo</item>
+        <item quantity="other">%1$s €/mês · %2$d ativos</item>
+    </plurals>
+    <string name="analysis_entry_settled">Tudo acertado</string>
+    <string name="analysis_entry_balance">Saldo</string>
+    <string name="analysis_no_data">Sem dados neste mês</string>
     <plurals name="analysis_tips_show_all">
         <item quantity="one">Ver todas (%d)</item>
         <item quantity="other">Ver todas (%d)</item>
     </plurals>
+    <string name="analysis_summary_overspent">Gastaste mais do que entrou</string>
     <string name="analysis_months">Últimos 6 meses</string>
-    <string name="analysis_merchants">Onde gastas mais</string>
+    <string name="analysis_merchants">Onde mais gastas</string>
     <plurals name="analysis_merchant_visits">
         <item quantity="one">%1$d visita · média %2$s</item>
         <item quantity="other">%1$d visitas · média %2$s</item>
@@ -122,16 +134,48 @@
     <!-- With the meal card too: each balance says its account. -->
     <string name="home_balance_checking">Conta à ordem · a %s</string>
     <string name="home_balance_meal_card">Cartão refeição · a %s</string>
+    <!-- Início: the month card -->
+    <string name="home_spent">Gastaste</string>
+    <string name="home_hero_less">%1$d%% menos que em %2$s</string>
+    <string name="home_hero_more">%1$d%% mais que em %2$s</string>
+    <string name="home_hero_same">Igual a %s</string>
+    <string name="home_hero_day">Até ao dia %d</string>
+    <string name="home_in_left">Entrou %1$s · Sobrou %2$s</string>
+    <string name="home_in_overspent">Entrou %1$s · Gastaste mais do que entrou</string>
+    <!-- Início: Para rever -->
+    <string name="home_review_title">Para rever</string>
+    <string name="home_review_done">Tudo revisto · último extrato a %s</string>
+    <string name="home_review_done_plain">Tudo revisto</string>
+    <plurals name="home_to_link">
+        <item quantity="one">%d entrada por ligar</item>
+        <item quantity="other">%d entradas por ligar</item>
+    </plurals>
+    <!-- Início: highlights -->
+    <string name="home_spotlight_settle">Acertos</string>
+    <string name="home_person_owes">%1$s deve-te %2$s</string>
+    <string name="home_you_owe">Deves %2$s a %1$s</string>
+    <string name="home_tip_kind_pace">Ritmo</string>
+    <string name="home_tip_kind_budget">Orçamento</string>
+    <string name="home_tip_kind_fixed">Fixos</string>
+    <string name="home_tip_kind_weekday">Semana</string>
+    <string name="home_tip_kind_small">Pequenos gastos</string>
+    <string name="home_tip_kind_betting">Apostas</string>
+    <!-- Início: categories and recent -->
+    <string name="home_categories">Categorias</string>
+    <string name="home_see_all">Ver todas (%d)</string>
+    <string name="home_see_fewer">Ver menos</string>
+    <string name="home_ring_of">de %s</string>
+    <string name="home_ring_share">do total</string>
+    <!-- One category ring for screen readers: category, spent of the limit, percent of the limit. -->
+    <string name="home_ring_description_budget">%1$s, %2$s de %3$s, %4$d%%</string>
+    <string name="home_recent">Recentes</string>
+    <string name="home_see_all_recent">Ver todos</string>
     <string name="home_in">Entrou</string>
     <string name="home_out">Saiu</string>
-    <string name="home_left">Sobrou</string>
-    <string name="home_saved">%d%% poupado</string>
-    <string name="home_overspent">Gastaste mais do que entrou</string>
     <plurals name="home_uncategorized">
         <item quantity="one">%d por classificar</item>
         <item quantity="other">%d por classificar</item>
     </plurals>
-    <string name="home_by_category">Por categoria</string>
     <string name="home_uncategorized_bar">Por classificar</string>
     <string name="home_other_categories">Outras</string>
     <!-- One bar for screen readers: category, amount, share of what went out. -->
@@ -147,15 +191,6 @@
     <string name="home_bar_description_average">%1$s, %2$s, %3$d%%, média %4$s</string>
     <string name="home_bar_description_no_share_average">%1$s, %2$s, média %3$s</string>
     <string name="home_open_category">Ver a categoria</string>
-    <string name="home_pace_title">Ritmo do mês</string>
-    <string name="home_pace_less">Dia %1$d: gastaste %2$s, %3$d%% menos do que em %4$s até ao mesmo dia.</string>
-    <string name="home_pace_more">Dia %1$d: gastaste %2$s, %3$d%% mais do que em %4$s até ao mesmo dia.</string>
-    <string name="home_pace_same">Dia %1$d: gastaste %2$s, o mesmo que em %3$s até ao mesmo dia.</string>
-    <string name="home_pace_alone">Dia %1$d: gastaste %2$s.</string>
-    <string name="home_budgets_title">Orçamentos</string>
-    <!-- Spent of the monthly limit. -->
-    <string name="home_budget_amount">%1$s de %2$s</string>
-    <string name="home_budget_description">%1$s, %2$s de %3$s</string>
     <string name="home_budget_near">Perto do limite</string>
     <string name="home_budget_at_limit">No limite</string>
     <string name="home_budget_over">Acima do limite</string>
@@ -190,15 +225,22 @@
     <string name="tip_betting">Apostas este mês: %1$s. Desde sempre: %2$s.</string>
 
     <!-- Category detail -->
-    <string name="category_detail_average">Média: %s</string>
-    <string name="category_detail_budget">Orçamento: %1$s de %2$s</string>
-    <string name="category_detail_set_budget">Definir orçamento</string>
-    <string name="category_detail_edit_budget">Mudar o orçamento</string>
     <plurals name="category_detail_movements">
         <item quantity="one">%1$d movimento em %2$s</item>
         <item quantity="other">%1$d movimentos em %2$s</item>
     </plurals>
     <string name="category_detail_no_movements">Sem movimentos nesta categoria em %s.</string>
+    <string name="category_detail_budget_button">Orçamento</string>
+    <string name="category_detail_available">Disponível</string>
+    <string name="category_detail_over">Passaste %s</string>
+    <string name="category_detail_per_day">Por dia até ao fim</string>
+    <string name="category_detail_average">Média</string>
+    <string name="category_detail_above_average">%s acima da média</string>
+    <string name="category_detail_below_average">%s abaixo da média</string>
+    <string name="category_detail_pace">Ritmo do mês</string>
+    <string name="category_detail_projection">Vais acabar em ~%s</string>
+    <string name="category_detail_top_merchants">Onde mais gastas</string>
+    <string name="category_detail_ring_description">Orçamento: gastaste %1$s de %2$s, %3$d%% usado.</string>
     <string name="category_detail_see_all">Ver todos em Movimentos</string>
     <!-- One month of the category's chart: «Novembro 2026: 32,00 €». -->
     <string name="chart_months_single_bar">%1$s: %2$s</string>
@@ -229,13 +271,31 @@
     <string name="catalog_empty">Estado vazio</string>
     <string name="catalog_empty_title">Ainda não há movimentos</string>
     <string name="catalog_empty_text">Importa um extrato para começar.</string>
-    <string name="catalog_nav">Navegação</string>
     <string name="catalog_charts">Gráficos</string>
     <string name="catalog_chart_pace">Ritmo do mês</string>
     <string name="catalog_chart_months">Últimos 6 meses</string>
     <string name="catalog_chart_balance">Saldo</string>
     <string name="catalog_chart_weekday">Por dia da semana</string>
     <string name="catalog_chart_calendar">Calendário</string>
+    <string name="catalog_cards">Anéis, destaques e entradas</string>
+    <string name="catalog_ring_ok">Dentro</string>
+    <string name="catalog_ring_warning">Perto</string>
+    <string name="catalog_ring_over">Acima</string>
+    <string name="catalog_ring_neutral">Sem limite</string>
+    <string name="catalog_spot_eyebrow_amber">Dica</string>
+    <string name="catalog_spot_title_amber">Gastas mais à sexta-feira</string>
+    <string name="catalog_spot_detail_amber">Em média 59,20 € por sexta, o triplo de uma terça.</string>
+    <string name="catalog_spot_eyebrow_green">Vão ter contigo</string>
+    <string name="catalog_spot_title_green">Mãe deve-te 25,00 €</string>
+    <string name="catalog_spot_eyebrow_cyan">Poupança</string>
+    <string name="catalog_spot_title_cyan">Pões 18 % do que entra de lado</string>
+    <string name="catalog_spot_detail_cyan">Mais 3 pontos do que no mês passado.</string>
+    <string name="catalog_spot_eyebrow_violet">Loja</string>
+    <string name="catalog_spot_title_violet">Mercearia do Bairro</string>
+    <string name="catalog_spot_detail_violet">12 visitas nos últimos 3 meses.</string>
+    <string name="catalog_tile_title">Calendário</string>
+    <string name="catalog_tile_summary">Sexta é o teu dia mais caro</string>
+    <string name="catalog_bars_description">Últimos 6 meses: 142 €, 198 €, 121 €, 156 €, 171 € e 98 €</string>
 
     <!-- Charts of the analysis. Each description is what a screen reader says for the chart. -->
     <string name="chart_this_month">Este mês</string>
@@ -355,9 +415,31 @@
     <string name="detail_category_manual">Escolhida por ti</string>
     <!-- For screen readers: the category row, then what tapping it does. -->
     <string name="detail_category_description">Categoria: %1$s</string>
-    <string name="detail_change_category">Mudar a categoria</string>
+    <string name="detail_change_category">Mudar categoria</string>
     <string name="detail_reset">Repor automática</string>
-    <string name="detail_details">Detalhes</string>
+    <!-- Under the amount: the day, then the account. -->
+    <string name="detail_day_account">%1$s · %2$s</string>
+    <string name="detail_more">Mais detalhes</string>
+    <string name="detail_more_expanded">Expandido</string>
+    <string name="detail_more_collapsed">Recolhido</string>
+    <!-- The rule that gave the category: its text, then the category. -->
+    <string name="detail_rule">Regra: «%1$s» → %2$s</string>
+    <!-- A rule with a kind: its text, then the kind. -->
+    <string name="detail_rule_text_kind">%1$s (%2$s)</string>
+    <string name="detail_rule_edit">Editar</string>
+    <!-- For screen readers: what «Editar» opens. -->
+    <string name="detail_rule_edit_label">Editar a regra</string>
+    <string name="detail_merchant">Nesta loja</string>
+    <!-- How many times, then how much, spent at the shop this month. -->
+    <string name="detail_merchant_month">%1$d× este mês · %2$s</string>
+    <!-- For screen readers: the shop's bars, e.g. «junho 2026: 0,00 €, julho 2026: 12,00 €». -->
+    <string name="detail_merchant_chart">Gasto nesta loja por mês: %s</string>
+    <string name="detail_merchant_see_all">Ver todos nesta loja</string>
+    <string name="detail_split">Divisão</string>
+    <string name="detail_your_part">A tua parte</string>
+    <string name="detail_received">Recebeste</string>
+    <string name="detail_person_part">Parte de %s</string>
+    <string name="detail_paid">Pagaste</string>
     <string name="detail_description">Descrição original</string>
     <string name="detail_kind">Tipo</string>
     <string name="detail_balance">Saldo após</string>

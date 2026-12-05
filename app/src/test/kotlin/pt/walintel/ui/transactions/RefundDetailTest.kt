@@ -8,6 +8,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -122,7 +123,10 @@ class RefundDetailTest {
 
     private fun show(txId: Long): DetailViewModel {
         val viewModel = store.own(
-            DetailViewModel(TransactionRepository(db), CategoryRepository(db), learner, refunds, PersonRepository(db, learner), appScope, FixedClock),
+            DetailViewModel(
+                TransactionRepository(db), CategoryRepository(db), learner, RuleRepository(db, TestClock), refunds,
+                PersonRepository(db, learner), appScope, FixedClock,
+            ),
         )
         val snackbar = SnackbarHostState()
         compose.setContent {
@@ -143,6 +147,10 @@ class RefundDetailTest {
     }
 
     private fun waitFor(text: String) = compose.waitUntilAtLeastOneExists(hasText(text, substring = true), timeoutMillis = 5_000)
+
+    /** Waits for the split's bar, which reads its sums as one sentence ([text]). */
+    private fun waitForSummary(text: String) =
+        compose.waitUntilAtLeastOneExists(hasContentDescription(text, substring = true), timeoutMillis = 5_000)
 
     private fun settle(condition: () -> Boolean) = compose.waitUntil(5_000) {
         compose.waitForIdle()
@@ -195,7 +203,7 @@ class RefundDetailTest {
         }
         show(shared)
 
-        waitFor("Pagaste 20,00 €, recebeste 10,00 € → a tua parte: 10,00 €")
+        waitForSummary("Pagaste 20,00 €, recebeste 10,00 € → a tua parte: 10,00 €")
     }
 
     @Test
@@ -315,7 +323,7 @@ class RefundDetailTest {
         assertTrue(tx(ips).categoryManual)
 
         open(viewModel, dinner)
-        waitFor("Pagaste 80,00 €, recebeste 60,00 € → a tua parte: 20,00 €")
+        waitForSummary("Pagaste 80,00 €, recebeste 60,00 € → a tua parte: 20,00 €")
     }
 
     @Test
@@ -389,7 +397,7 @@ class RefundDetailTest {
         }
         show(dinner)
 
-        waitFor("Pagaste 80,00 €, recebeste 80,00 € → a tua parte: 0,00 €")
+        waitForSummary("Pagaste 80,00 €, recebeste 80,00 € → a tua parte: 0,00 €")
     }
 
     @Test

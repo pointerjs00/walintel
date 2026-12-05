@@ -42,7 +42,7 @@ fun MonthHeader(
     canGoForward: Boolean,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenSettings: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val settings = stringResource(R.string.settings_title)
@@ -71,8 +71,10 @@ fun MonthHeader(
                 modifier = Modifier.weight(1f).padding(start = 12.dp).semantics { heading() },
             )
         }
-        IconButton(onClick = onOpenSettings, modifier = Modifier.semantics { contentDescription = settings }) {
-            Symbol("settings")
+        if (onOpenSettings != null) {
+            IconButton(onClick = onOpenSettings, modifier = Modifier.semantics { contentDescription = settings }) {
+                Symbol("settings")
+            }
         }
     }
 }

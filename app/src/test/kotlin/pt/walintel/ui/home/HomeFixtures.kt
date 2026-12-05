@@ -28,6 +28,7 @@ import pt.walintel.core.summary.SummaryItem
 import pt.walintel.core.summary.summarizeMonth
 import pt.walintel.core.testing.xlsxOf
 import pt.walintel.data.CategoryRepository
+import pt.walintel.data.ImportRepository
 import pt.walintel.data.TransactionRepository
 import pt.walintel.data.db.WalIntelDatabase
 import pt.walintel.ui.settings.DefaultCategoryEntities
@@ -100,6 +101,7 @@ internal fun homeViewModel(store: ViewModelStore, db: WalIntelDatabase, appScope
                     CategoryRepository(db),
                     analysisRepository(db, appScope),
                     TipRepository(db.dismissedTipDao(), TestClock),
+                    ImportRepository(db),
                     HomeClock,
                     Dispatchers.Default,
                 )
@@ -130,7 +132,7 @@ internal fun sampleHomeState(vararg extra: SummaryItem): HomeUiState {
         summary = summary,
         categories = SampleCategories.associateBy { it.id },
         uncategorizedCount = 2,
-        pages = mapOf(November to MonthPage(summary, hasMovements = true)),
+        pages = mapOf(November to MonthPage(summary, hasMovements = true, recent = sampleItems().take(3))),
         loaded = true,
         today = HomeToday,
     )
@@ -170,8 +172,11 @@ internal fun fullHomeState(): HomeUiState {
             BudgetProgress(Sports.id, 3_500, 3_000),
         ),
         tip = Tip.Pace(Restaurants.id, 1_240, 1_000, PaceBasis.PREVIOUS_MONTH, daysLeft = 1, month = November),
+        toLinkCount = 2,
+        people = listOf("Mãe" to 2_340L, "Pai" to -1_200L),
+        recent = sampleItems().take(3),
     )
-    return state.copy(pages = mapOf(November to page))
+    return state.copy(pages = mapOf(November to page), lastImportDate = LocalDate.of(2026, 11, 30))
 }
 
 /**
@@ -200,7 +205,7 @@ internal fun manyCategoriesState(): HomeUiState {
         summary = summary,
         categories = DefaultCategoryEntities.associateBy { it.id },
         uncategorizedCount = 1,
-        pages = mapOf(November to MonthPage(summary, hasMovements = true)),
+        pages = mapOf(November to MonthPage(summary, hasMovements = true, recent = sampleItems().take(3))),
     )
 }
 
@@ -231,5 +236,7 @@ internal fun staticHome(
         onImport = {},
         onOpenCategory = nav.openCategory,
         onOpenAnalysis = nav.openAnalysis,
+        onOpenSettle = nav.openSettle,
+        onOpenTransaction = nav.openTransaction,
     )
 }

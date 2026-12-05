@@ -112,7 +112,7 @@ internal fun staticSettingsScreens(
             onBack = onBack,
             onThemeMode = onThemeMode,
             onOpenCategories = { open(CategoriesRoute) },
-            onOpenRules = { open(RulesRoute) },
+            onOpenRules = { open(RulesRoute()) },
             onOpenImports = { open(ImportsRoute) },
             onCheckUpdates = onCheckUpdates,
             recapSwitch = recapSwitch,
@@ -126,6 +126,8 @@ internal fun staticSettingsScreens(
             onSetBudget = { _, _ -> }, onRemoveBudget = {},
         )
     },
-    rules = { padding, onBack -> RulesScreen(rules, padding, onBack, onSave = {}, onDelete = {}) },
+    rules = { padding, editRuleId, onBack ->
+        RulesScreen(rules, padding, onBack, onSave = {}, onDelete = {}, editRuleId = editRuleId)
+    },
     imports = { padding, onBack -> ImportsScreen(imports, padding, onBack) },
 )

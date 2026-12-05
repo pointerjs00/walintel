@@ -21,27 +21,38 @@ import pt.walintel.analysis.AnalysisRepository
 import pt.walintel.analysis.BudgetProgress
 import pt.walintel.analysis.MonthAnalysis
 import pt.walintel.core.analysis.Pace
+import pt.walintel.core.analysis.PersonBalance
 import pt.walintel.core.statement.Account
 import pt.walintel.core.summary.CategoryBar
+import pt.walintel.core.summary.CategoryTotal
 import pt.walintel.core.summary.MonthSummary
 import pt.walintel.core.summary.categoryBars
 import pt.walintel.core.tips.Tip
 import pt.walintel.data.CategoryRepository
+import pt.walintel.data.ImportRepository
 import pt.walintel.data.TipRepository
 import pt.walintel.data.TransactionRepository
 import pt.walintel.data.db.CategoryEntity
 import pt.walintel.data.db.TransactionEntity
+import pt.walintel.data.db.TransactionWithCategory
 import pt.walintel.di.DefaultDispatcher
+import pt.walintel.ui.components.RingTone
+import pt.walintel.ui.components.ringTone
 import pt.walintel.ui.transactions.daysOf
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import javax.inject.Inject
+import kotlin.math.abs
 
 /**
  * One month of the pager, from its [MonthAnalysis]: the summary, whether it has movements (none:
  * «Sem movimentos»), the «Por categoria» [bars] with their averages, the [pace] and its two
  * cumulative lines, the [budgets] and the one [tip] Início shows (the first of the analysis').
+ * [toLinkCount] is the month's credits left to link, [people] the [homePeople] with an open
+ * balance, [recent] the month's last [RECENT_COUNT] movements (newest first) and [ring] the
+ * [categoryRing] of the grid.
  */
 data class MonthPage(
     val summary: MonthSummary,
@@ -52,7 +63,65 @@ data class MonthPage(
     val previousDailyCumulative: List<Long>? = null,
     val budgets: List<BudgetProgress> = emptyList(),
     val tip: Tip? = null,
+    val toLinkCount: Int = 0,
+    val people: List<Pair<String, Long>> = emptyList(),
+    val recent: List<TransactionWithCategory> = emptyList(),
+    val ring: List<CategoryRing> = categoryRing(summary, budgets),
 )
+
+/** How many movements Início lists under «Recentes». */
+const val RECENT_COUNT = 3
+
+/** How many categories the grid shows. */
+const val RING_COUNT = 4
+
+/** How many people with an open balance Início shows. */
+const val PEOPLE_COUNT = 2
+
+/**
+ * One category of the grid: what it [spentCents] this month and the [fraction] the ring draws: of
+ * its budget when it has one (over 1 when passed), else its share of everything spent. The [tone]
+ * is neutral without a budget.
+ */
+data class CategoryRing(val categoryId: Long, val spentCents: Long, val fraction: Float, val tone: RingTone)
+
+/** The [RING_COUNT] expense categories of [summary] with the most spending, with their rings. */
+internal fun categoryRing(summary: MonthSummary, budgets: List<BudgetProgress>): List<CategoryRing> {
+    val limits = budgets.associate { it.categoryId to it.limitCents }
+    return summary.expenses
+        .filter { it.categoryId != null && it.totalCents > 0 }
+        .sortedWith(compareByDescending<CategoryTotal> { it.totalCents }.thenBy { it.categoryId })
+        .take(RING_COUNT)
+        .map { total ->
+            val id = checkNotNull(total.categoryId)
+            val limit = limits[id]?.takeIf { it > 0 }
+            when {
+                limit != null -> CategoryRing(
+                    id,
+                    total.totalCents,
+                    total.totalCents.toFloat() / limit,
+                    ringTone(total.totalCents, limit),
+                )
+                else -> CategoryRing(
+                    id,
+                    total.totalCents,
+                    if (summary.outCents > 0) total.totalCents.toFloat() / summary.outCents else 0f,
+                    RingTone.NEUTRAL,
+                )
+            }
+        }
+}
+
+/**
+ * The [PEOPLE_COUNT] people with a balance other than zero, the largest in absolute value first,
+ * as (name, balance): positive when they owe the user, negative when the user owes them.
+ */
+internal fun homePeople(people: List<PersonBalance>, names: Map<Long, String>): List<Pair<String, Long>> =
+    people
+        .filter { it.balanceCents != 0L && it.personId in names }
+        .sortedByDescending { abs(it.balanceCents) }
+        .take(PEOPLE_COUNT)
+        .map { names.getValue(it.personId) to it.balanceCents }
 
 /**
  * Início. [month] is the month on screen, between [firstMonth] and [lastMonth] (the first and last
@@ -82,6 +151,8 @@ data class HomeUiState(
     val today: LocalDate = LocalDate.MIN,
     val cardBalanceCents: Long? = null,
     val cardBalanceDate: LocalDate? = null,
+    /** Where the latest statement imported ends (the day it was imported without a range); null before any import. */
+    val lastImportDate: LocalDate? = null,
 )
 
 private val Initial = HomeUiState(
@@ -124,6 +195,8 @@ internal fun pageOf(analysis: MonthAnalysis) = MonthPage(
     previousDailyCumulative = analysis.previousDailyCumulative,
     budgets = analysis.budgets,
     tip = analysis.tips.firstOrNull(),
+    toLinkCount = analysis.refunds.toLinkCount,
+    people = homePeople(analysis.people, analysis.personNames),
 )
 
 /**
@@ -138,7 +211,8 @@ class HomeViewModel @Inject constructor(
     categories: CategoryRepository,
     private val analysis: AnalysisRepository,
     private val tips: TipRepository,
-    clock: Clock,
+    imports: ImportRepository,
+    private val clock: Clock,
     @DefaultDispatcher private val computeDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
     /** Chosen by the user; null follows the latest month. */
@@ -154,7 +228,11 @@ class HomeViewModel @Inject constructor(
         if (r == null) return@flatMapLatest flowOf(Loaded(null, emptyMap()))
         val window = listOf(r.month.minusMonths(1), r.month, r.month.plusMonths(1)).filter { it in r.first..r.last }
         combine(
-            window.map { m -> analysis.observe(m).map { m to it.map(::pageOf) }.flowOn(computeDispatcher) },
+            window.map { m ->
+                combine(analysis.observe(m), recentOf(m)) { result, recent ->
+                    m to result.map { pageOf(it).copy(recent = recent) }
+                }.flowOn(computeDispatcher)
+            },
         ) { results ->
             Loaded(
                 range = r,
@@ -163,6 +241,21 @@ class HomeViewModel @Inject constructor(
             )
         }
     }
+
+    /** The last [RECENT_COUNT] movements of [month], newest first, whatever their account. */
+    private fun recentOf(month: YearMonth): Flow<List<TransactionWithCategory>> =
+        transactions.observeMonth(month).map { it.take(RECENT_COUNT) }.distinctUntilChanged()
+
+    /**
+     * Where the statements imported reach: the latest end date among them (so importing an older
+     * statement later does not move it back); without any range, the day of the latest import.
+     */
+    private val lastImportDate: Flow<LocalDate?> = imports.observeAll()
+        .map { all ->
+            all.mapNotNull { it.toDate }.maxOrNull()
+                ?: all.maxByOrNull { it.importedAt }?.let { Instant.ofEpochMilli(it.importedAt).atZone(clock.zone).toLocalDate() }
+        }
+        .distinctUntilChanged()
 
     private val others: Flow<Others> = combine(
         transactions.observeLatest(Account.CHECKING),
@@ -177,7 +270,7 @@ class HomeViewModel @Inject constructor(
         ::Others,
     )
 
-    val state: StateFlow<HomeUiState> = combine(loaded, others) { l, o ->
+    val state: StateFlow<HomeUiState> = combine(loaded, others, lastImportDate) { l, o, lastImport ->
         val card = o.latestCard
         HomeUiState(
             hasData = l.range != null,
@@ -195,6 +288,7 @@ class HomeViewModel @Inject constructor(
             today = o.today,
             cardBalanceCents = card?.balanceAfterCents,
             cardBalanceDate = card?.bookingDate,
+            lastImportDate = lastImport,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Initial)
 

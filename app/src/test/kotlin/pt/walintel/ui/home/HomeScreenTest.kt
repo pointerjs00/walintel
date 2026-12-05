@@ -8,11 +8,13 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -31,6 +33,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import pt.walintel.analysis.toLinkFilter
 import pt.walintel.core.statement.Account
 import pt.walintel.data.BudgetRepository
 import pt.walintel.data.TestClock
@@ -60,6 +63,8 @@ class HomeScreenTest {
     private lateinit var db: WalIntelDatabase
     private val opened = mutableListOf<TransactionFilter>()
     private val openedCategories = mutableListOf<Pair<Long, YearMonth>>()
+    private val settled = mutableListOf<YearMonth>()
+    private val openedTransactions = mutableListOf<Pair<Long, YearMonth>>()
 
     @Before
     fun setUp() {
@@ -192,8 +197,9 @@ class HomeScreenTest {
         import(OctoberLine, R1, R2, R3)
         start()
 
-        waitFor(inline("Dia 29: gastaste 62,00 €, 55% mais do que em outubro até ao mesmo dia."))
-        compose.onNodeWithText("Ritmo do mês").assertExists()
+        waitFor("55% mais que em outubro")
+        compose.onNodeWithText("Gastaste").assertExists()
+        compose.onNodeWithText("Ver todas (2)").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Supermercado, 32,00 €, 52%, média 40,00 €").assertExists()
     }
 
@@ -202,8 +208,11 @@ class HomeScreenTest {
         import(R1, R2, R3)
         start()
 
-        waitFor(inline("Dia 29: gastaste 62,00 €."))
-        compose.onNodeWithContentDescription("Supermercado, 32,00 €, 52%").assertExists()
+        waitFor("Até ao dia 29")
+        compose.onNode(hasText("mais que em", substring = true)).assertDoesNotExist()
+        compose.onNodeWithText("Ver todas (2)").performScrollTo().performClick()
+        // The ring cell and the bar.
+        compose.onAllNodesWithContentDescription("Supermercado, 32,00 €, 52%").assertCountEquals(2)
         compose.onNode(hasContentDescription("média", substring = true)).assertDoesNotExist()
     }
 
@@ -245,13 +254,13 @@ class HomeScreenTest {
     }
 
     @Test
-    fun aBudgetAt84PercentShowsTheWarningBar() {
+    fun aBudgetAt91PercentShowsTheWarningRing() {
         import(R1, R2, R3)
-        runBlocking { BudgetRepository(db.budgetDao()).set(groceriesId(), 3_800) }
+        runBlocking { BudgetRepository(db.budgetDao()).set(groceriesId(), 3_500) }
         start()
-        waitFor("Orçamentos")
+        waitFor("Categorias")
 
-        compose.onNodeWithContentDescription("Supermercado, 32,00 € de 38,00 €")
+        compose.onNodeWithContentDescription("Supermercado, 32,00 € de 35,00 €, 91%")
             .performScrollTo()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Perto do limite"))
     }
@@ -279,17 +288,101 @@ class HomeScreenTest {
                     onShowMonth = {},
                     onOpenSettings = {},
                     onOpenTransactions = { opened += it },
-                    onImport = {},
+                    onImport = { imported++ },
+                    onOpenSettle = { settled += it },
+                    onOpenTransaction = { id, month -> openedTransactions += id to month },
                 )
             }
         }
     }
 
-    private fun bar(name: String) = compose.onNode(hasContentDescription("$name, ", substring = true))
+    private var imported = 0
+
+    /** The bar of [name]: its description starts with the name (a recent movement mentions it later). */
+    private fun bar(name: String) = compose.onNode(
+        SemanticsMatcher("starts with \"$name, \"") { node ->
+            SemanticsProperties.ContentDescription in node.config && node.config[SemanticsProperties.ContentDescription].first().startsWith("$name, ")
+        },
+    )
+
+    private fun withPage(state: HomeUiState, page: MonthPage) = state.copy(pages = mapOf(November to page))
+
+    @Test
+    fun withNothingToReviewItSaysSoWithTheLastStatementAndOffersTheImport() {
+        val state = fullHomeState()
+        show(
+            withPage(state, state.pages.getValue(November).copy(toLinkCount = 0))
+                .copy(uncategorizedCount = 0),
+        )
+
+        compose.onNodeWithText("Tudo revisto · último extrato a 30 nov").assertIsDisplayed()
+        compose.onNodeWithText("Importar extrato").performScrollTo().performClick()
+        assertEquals(1, imported)
+    }
+
+    @Test
+    fun theReviewRowsOpenTheirFilters() {
+        val state = fullHomeState()
+        show(state.copy(uncategorizedCount = 3))
+
+        compose.onNodeWithText("3 por classificar").performScrollTo().performClick()
+        compose.onNodeWithText("2 entradas por ligar").performScrollTo().performClick()
+
+        assertEquals(true, opened.first().uncategorizedOnly)
+        assertEquals(toLinkFilter(November), opened.last())
+    }
+
+    @Test
+    fun seeAllExpandsTheListOfBars() {
+        val state = manyCategoriesState()
+        val count = state.pages.getValue(November).bars.size
+        show(state)
+
+        bar("Por classificar").assertDoesNotExist()
+        compose.onNodeWithText("Ver todas ($count)").performScrollTo().performClick()
+        bar("Por classificar").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun aPersonCardOpensTheSettlementAndARecentOneItsDetail() {
+        show(fullHomeState())
+
+        compose.onNodeWithText(inline("Mãe deve-te 23,40 €")).performScrollTo().performClick()
+        compose.onNodeWithText(inline("Deves 12,00 € a Pai")).assertExists()
+        compose.onNodeWithText("Ver todos").performScrollTo().performClick()
+        compose.onNode(hasContentDescription("Pingo Doce", substring = true)).performScrollTo().performClick()
+
+        assertEquals(listOf(November), settled)
+        assertEquals(listOf(TransactionFilter(month = November)), opened)
+        assertEquals(listOf(1L to November), openedTransactions)
+    }
+
+    @Test
+    fun anEmptyMonthShowsNoReviewCardAndNoRecent() {
+        val state = sampleHomeState()
+        show(state.copy(pages = mapOf(November to emptyPage)))
+
+        compose.onNodeWithText("Para rever").assertDoesNotExist()
+        compose.onNodeWithText("Recentes").assertDoesNotExist()
+    }
+
+    @Test
+    fun aBudgetRingSaysItsPercentAndWarnsFrom85() {
+        val state = fullHomeState()
+        show(state)
+
+        // Supermercado 23,50 € of 28,00 € is 83%; Desporto 35,00 € of 30,00 € is over.
+        compose.onNode(hasContentDescription("Supermercado, 23,50 € de 28,00 €, 83%")).performScrollTo()
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+        compose.onNode(hasContentDescription("Desporto, 35,00 € de 30,00 €, 116%")).performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Acima do limite"))
+    }
 
     @Test
     fun uncategorizedAndOthersBarsOpenTheirFilters() {
-        show(manyCategoriesState())
+        val state = manyCategoriesState()
+        show(state)
+        compose.onNodeWithText("Ver todas (${state.pages.getValue(November).bars.size})").performScrollTo().performClick()
 
         bar("Por classificar").performScrollTo().performClick()
         bar("Outras").performScrollTo().performClick()
@@ -303,12 +396,12 @@ class HomeScreenTest {
     @Test
     fun spendingMoreThanCameInSaysSoInsteadOfANegativePercentage() {
         show(manyCategoriesState())
-        compose.onNodeWithText("Gastaste mais do que entrou").assertIsDisplayed()
+        compose.onNode(hasText("Gastaste mais do que entrou", substring = true)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("poupado", substring = true).assertDoesNotExist()
     }
 
     @Test
-    fun anEmptyMonthStillShowsTheBalanceWithItsYearAndTheChip() {
+    fun anEmptyMonthShowsTheEmptyMessageAndTheBalanceWithItsYearAndNoCards() {
         val october = YearMonth.of(2026, 10)
         val state = sampleHomeState()
         show(
@@ -322,7 +415,8 @@ class HomeScreenTest {
 
         compose.onNodeWithText("Sem movimentos em Outubro 2026.").assertIsDisplayed()
         compose.onNodeWithText("Saldo da conta · a 14 ago 2025").assertIsDisplayed()
-        compose.onNodeWithText("2 por classificar").assertIsDisplayed()
+        // The empty state replaces the month's cards: nothing left over.
+        compose.onNodeWithText("2 por classificar").assertDoesNotExist()
     }
 
     @Test
@@ -339,7 +433,7 @@ class HomeScreenTest {
         show(sampleHomeState())
 
         compose.onNodeWithText("Saldo da conta · a 29 nov").assertIsDisplayed()
-        compose.onNodeWithText("Cartão refeição", substring = true).assertDoesNotExist()
+        compose.onNode(hasText("Cartão refeição", substring = true) and SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription)).assertDoesNotExist()
     }
 
     @Test
@@ -364,7 +458,7 @@ class HomeScreenTest {
         }
         compose.waitForIdle()
         compose.onNodeWithText("Saldo da conta · a 29 nov").assertIsDisplayed()
-        compose.onNodeWithText("Cartão refeição", substring = true).assertDoesNotExist()
+        compose.onNode(hasText("Cartão refeição", substring = true) and SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription)).assertDoesNotExist()
         compose.onNodeWithText("Conta à ordem", substring = true).assertDoesNotExist()
     }
 }

@@ -58,6 +58,7 @@ import pt.walintel.core.format.formatEuros
 import pt.walintel.core.format.formatMonthName
 import pt.walintel.core.format.formatShortDay
 import pt.walintel.core.statement.Account
+import pt.walintel.core.summary.MonthSummary
 import pt.walintel.core.tips.Tip
 import pt.walintel.data.TransactionFilter
 import pt.walintel.data.db.CategoryEntity
@@ -107,7 +108,8 @@ private const val TIPS_SHOWN = 3
  * «Dicas»: the month's tips, the first [TIPS_SHOWN] and the rest behind «Ver todas (N)». ✕ hides
  * one at once (it shrinks away, and the next comes up) and dismisses it for good. «Ver» opens the
  * category of the tips about one; the others are about this screen already. The section's title
- * says they are tips, so the cards leave out their own «Dica» label.
+ * says they are tips, so the cards leave out their own «Dica» label. With [expanded] (the page
+ * of tips) all show, under no title of their own.
  */
 @Composable
 internal fun TipsSection(
@@ -115,15 +117,17 @@ internal fun TipsSection(
     categories: Map<Long, CategoryEntity>,
     actions: SectionActions,
     modifier: Modifier,
+    expanded: Boolean = false,
 ) {
     var hidden by rememberHiddenTips(tips)
-    var showAll by rememberSaveable { mutableStateOf(false) }
+    var showAll by rememberSaveable { mutableStateOf(expanded) }
     val remaining = tips.filter { it.key !in hidden }
     if (remaining.isEmpty()) return
     val shown = (if (showAll) remaining else remaining.take(TIPS_SHOWN)).map { it.key }.toSet()
     val motion = MaterialTheme.motionScheme
     SectionCard(modifier) {
-        SectionTitle(stringResource(R.string.analysis_tips))
+        // On its own page ([expanded]) the page title says it already.
+        if (!expanded) SectionTitle(stringResource(R.string.analysis_tips))
         Column {
             for (tip in tips) {
                 key(tip.key) {
@@ -156,6 +160,35 @@ internal fun TipsSection(
     }
 }
 
+/** «Resumo do mês»: what came in, what went out and what was left. */
+@Composable
+internal fun SummaryCard(summary: MonthSummary, modifier: Modifier) {
+    SectionCard(modifier) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            for ((label, cents) in listOf(
+                R.string.home_in to summary.inCents,
+                R.string.home_out to summary.outCents,
+                R.string.recap_saved to summary.savedCents,
+            )) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (label == R.string.recap_saved && cents < 0) {
+                        // As on Início: no negative amount, spending more than came in says so in words.
+                        Text(stringResource(R.string.analysis_summary_overspent), style = MaterialTheme.typography.bodyMedium)
+                    } else {
+                        Muted(stringResource(label))
+                        Text(
+                            inlineEuros(cents),
+                            style = MaterialTheme.typography.titleMedium.tabular(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** «Últimos 6 meses»: Saiu as bars, Entrou as a line; a month opens it here. */
 @Composable
 internal fun MonthsSection(history: List<MonthFlow>, month: YearMonth, onSelect: (YearMonth) -> Unit, modifier: Modifier) {
@@ -166,7 +199,7 @@ internal fun MonthsSection(history: List<MonthFlow>, month: YearMonth, onSelect:
 }
 
 /**
- * «Onde gastas mais»: the 5 merchants of [month]; one opens that month's movements searched by its
+ * «Onde mais gastas»: the 5 merchants of [month]; one opens that month's movements searched by its
  * name.
  */
 @Composable

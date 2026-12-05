@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.isSelectable
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -138,7 +139,7 @@ class RecapIntentHiltTest {
     fun seeTheAnalysisOpensItOnThatMonthEvenFromTheAnalysisTab() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             waitForHome()
-            compose.onNodeWithContentDescription("Análise").performClick()
+            compose.onNode(hasText("Análise") and isSelectable()).performClick()
             waitFor("Novembro 2026")
             scenario.tapNotification(october)
             waitFor("Como correu outubro")

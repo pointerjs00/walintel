@@ -1,13 +1,11 @@
 package pt.walintel.ui.transactions
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,23 +18,23 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -54,22 +52,24 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import pt.walintel.R
+import pt.walintel.core.analysis.MonthTotal
 import pt.walintel.core.format.formatEuros
 import pt.walintel.core.format.formatRelativeDay
-import pt.walintel.core.format.formatShortDay
 import pt.walintel.core.format.titleCase
 import pt.walintel.core.rules.CategoryType
 import pt.walintel.core.rules.RuleSuggestion
 import pt.walintel.core.statement.Account
 import pt.walintel.data.db.CategoryEntity
+import pt.walintel.data.db.RuleEntity
 import pt.walintel.data.db.TransactionWithCategory
 import pt.walintel.ui.categories.CategoryDraft
 import pt.walintel.ui.categories.CategoryEditor
@@ -81,11 +81,9 @@ import pt.walintel.ui.components.Symbol
 import pt.walintel.ui.components.label
 import pt.walintel.ui.components.personRuleText
 import pt.walintel.ui.components.personShareLabel
-import pt.walintel.ui.components.personShareText
 import pt.walintel.ui.rules.label
 import pt.walintel.ui.theme.WalTheme
 import java.time.LocalDate
-import kotlin.math.abs
 
 /**
  * The detail of the movement open in [viewModel], with its category picker, the «Nova» category
@@ -97,10 +95,18 @@ import kotlin.math.abs
  * A credit left uncategorized (not a salary) asks where it comes from, and one with a category
  * offers «Ligar a uma despesa»; linking it to an expense also closes the detail, and [snackbar]
  * names the expense.
+ *
+ * «Editar» on the movement's rule closes the detail and calls [onOpenRule] with the rule's id;
+ * «Ver todos nesta loja» closes it and calls [onSeeMerchant] with the shop's name.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TransactionDetail(viewModel: DetailViewModel, snackbar: SnackbarHostState) {
+fun TransactionDetail(
+    viewModel: DetailViewModel,
+    snackbar: SnackbarHostState,
+    onOpenRule: (Long) -> Unit = {},
+    onSeeMerchant: (String) -> Unit = {},
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
     val resources = LocalResources.current
@@ -151,10 +157,22 @@ fun TransactionDetail(viewModel: DetailViewModel, snackbar: SnackbarHostState) {
         onRefund = viewModel::chooseExpense,
         onIncome = viewModel::openIncomePicker,
         onUnlink = viewModel::unlink,
+        onUnlinkCredit = viewModel::unlinkCredit,
         person = state.person,
         onPerson = viewModel::openPersonPicker,
         onChangeShare = { editingShare = true },
         onClearPerson = viewModel::clearPerson,
+        rule = state.rule,
+        merchantHistory = state.merchantHistory,
+        merchantThisMonth = state.merchantThisMonth,
+        onOpenRule = { id ->
+            viewModel.close()
+            onOpenRule(id)
+        },
+        onSeeMerchant = { name ->
+            viewModel.close()
+            onSeeMerchant(name)
+        },
     )
     state.refundCandidates?.let { candidates ->
         RefundSheet(candidates, state.today, onPick = viewModel::link, onDismiss = viewModel::closeExpenses)
@@ -264,13 +282,24 @@ private fun People(
 }
 
 /**
- * One movement in a bottom sheet: the amount, name and day; its category (tap to change, and
- * «Repor automática» when chosen by hand); the original description, kind, balance after and any
- * extra columns the statement had; and an editable note, handed to [onNoteChange] as it is typed.
- * [refund] adds the question for an uncategorized credit ([onRefund], [onIncome]), «Ligar a uma
- * despesa» under a categorized credit's category ([onRefund] too), the expense a credit refunds
- * (whose category it then follows, until [onUnlink]) or an expense's split. [person] adds whose
- * the movement is ([onChangeShare] and [onClearPerson]) or the offer to say so ([onPerson]).
+ * One movement in a bottom sheet, top to bottom:
+ * 1. the header: the category's avatar, the amount, the name, the day and the account;
+ * 2. the essentials: the category as a chip (tap to change, [onCategory]; «Repor automática»,
+ *    [onReset], when chosen by hand), the balance after and the original description, with «Mais
+ *    detalhes» (closed at first) for the rest of what the statement had;
+ * 3. the [rule] that gave the category, with «Editar» ([onOpenRule] with its id);
+ * 4. «Nesta loja»: [merchantHistory] in bars and [merchantThisMonth], when there is a history;
+ * 5. the split and refunds: the expense a credit refunds ([onUnlink]), the credits linked to an
+ *    expense (each with [onUnlinkCredit]), or whose the movement is ([onChangeShare] for a
+ *    purchase, [onClearPerson]);
+ * 6. the actions: «Mudar categoria» ([onCategory]; not for a credit that follows its expense),
+ *    «Ligar a uma despesa» ([onRefund]) for a credit that can be linked, «É de outra pessoa» or
+ *    «Pagamento de…» ([onPerson]) while it is nobody's, and «Ver todos nesta loja»
+ *    ([onSeeMerchant] with the shop's name);
+ * 7. an editable note, handed to [onNoteChange] as it is typed.
+ *
+ * An uncategorized credit asks first, under the header, where it comes from ([onRefund],
+ * [onIncome]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -286,12 +315,19 @@ fun TransactionDetailSheet(
     onRefund: () -> Unit = {},
     onIncome: () -> Unit = {},
     onUnlink: () -> Unit = {},
+    onUnlinkCredit: (Long) -> Unit = {},
     person: PersonInfo? = null,
     onPerson: () -> Unit = {},
     onChangeShare: () -> Unit = {},
     onClearPerson: () -> Unit = {},
+    rule: RuleEntity? = null,
+    merchantHistory: List<MonthTotal>? = null,
+    merchantThisMonth: Pair<Int, Long>? = null,
+    onOpenRule: (Long) -> Unit = {},
+    onSeeMerchant: (String) -> Unit = {},
 ) {
     val tx = item.transaction
+    val linked = refund is RefundInfo.RefundOf
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             Modifier
@@ -302,17 +338,18 @@ fun TransactionDetailSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Header(item, today)
-            RefundSection(refund, today, onRefund, onIncome, onUnlink)
-            CategoryCard(
-                item,
-                linked = refund is RefundInfo.RefundOf,
-                linkable = refund == RefundInfo.Link,
-                onCategory = onCategory,
-                onReset = onReset,
-                onLink = onRefund,
-            )
-            PersonSection(person, onPerson, onChangeShare, onClearPerson)
-            DetailsCard(item, today)
+            Appearing(refund.takeIf { it == RefundInfo.Ask }) { RefundQuestion(onRefund, onIncome) }
+            EssentialCard(item, today, linked, onCategory, onReset)
+            Appearing(rule) { RuleBlock(it, item.category?.name.orEmpty()) { onOpenRule(it.id) } }
+            Appearing(merchantHistory) { history ->
+                val (visits, total) = merchantThisMonth ?: (0 to history.last().cents)
+                MerchantBlock(history, visits, total)
+            }
+            Appearing(refund as? RefundInfo.RefundOf) { RefundOfBlock(it, today, onUnlink) }
+            Appearing(refund as? RefundInfo.Split) { RefundSplit(it, tx, today, onUnlinkCredit) }
+            Appearing(person as? PersonInfo.Purchase) { PurchaseSplit(it, tx, today, onChangeShare, onClearPerson) }
+            Appearing(person as? PersonInfo.Payment) { PaymentOf(it, onClearPerson) }
+            Actions(item, refund, person, onCategory, onRefund, onPerson, onSeeMerchant)
             // Each movement has its own field, started from its saved note.
             key(tx.id) { NoteField(tx.note.orEmpty(), onNoteChange) }
         }
@@ -329,6 +366,12 @@ private fun Header(item: TransactionWithCategory, today: LocalDate) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         val name = remember(tx.kind, tx.merchant, tx.counterparty) { displayName(tx) }
+        Crossfade(
+            targetState = item.category,
+            animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+            label = "detailAvatar",
+        ) { category -> Avatar(category, size = 56.dp) }
+        Spacer(Modifier.height(4.dp))
         AmountText(
             cents = tx.amountCents,
             style = MaterialTheme.typography.displaySmall,
@@ -337,202 +380,26 @@ private fun Header(item: TransactionWithCategory, today: LocalDate) {
         )
         Text(name, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Text(
-            formatRelativeDay(tx.bookingDate, today),
+            stringResource(R.string.detail_day_account, formatRelativeDay(tx.bookingDate, today), stringResource(tx.account.label)),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
         )
     }
 }
 
 /**
- * The [refund] card, growing in and out as it comes and goes; nothing without one, nor for
- * [RefundInfo.Link], a line of the category card.
+ * The essentials: the category as a chip (a [linked] credit has its expense's, so it says that
+ * instead of offering to change it), the balance after and the original description; «Mais
+ * detalhes» opens the rest.
  */
 @Composable
-private fun RefundSection(
-    info: RefundInfo?,
-    today: LocalDate,
-    onRefund: () -> Unit,
-    onIncome: () -> Unit,
-    onUnlink: () -> Unit,
-) {
-    val refund = info.takeUnless { it == RefundInfo.Link }
-    val motion = MaterialTheme.motionScheme
-    // What to keep showing while it shrinks away.
-    val last = remember { mutableStateOf(refund) }
-    val shown = refund ?: last.value
-    SideEffect { last.value = shown }
-    AnimatedVisibility(
-        visible = refund != null,
-        enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
-        exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec()),
-    ) {
-        SectionCard(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            AnimatedContent(
-                targetState = shown,
-                transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) },
-                label = "refund",
-            ) { info ->
-                when (info) {
-                    RefundInfo.Ask -> RefundQuestion(onRefund, onIncome)
-                    is RefundInfo.RefundOf -> RefundOf(info, today, onUnlink)
-                    is RefundInfo.Split -> RefundLine(
-                        "group",
-                        stringResource(
-                            if (info.shareCents < 0) R.string.refund_surplus else R.string.refund_split,
-                            formatEuros(info.paidCents),
-                            formatEuros(info.receivedCents),
-                            formatEuros(abs(info.shareCents)),
-                        ),
-                    )
-                    RefundInfo.Link, null -> Unit
-                }
-            }
-        }
-    }
-}
-
-/**
- * Whose the movement is: «É de outra pessoa» or «Pagamento de…» ([onPerson]) while it is nobody
- * else's; then the person (and, for a purchase, their part, [onChangeShare]) and «Já não é de
- * ninguém» ([onClear]). Nothing without [info].
- */
-@Composable
-private fun PersonSection(info: PersonInfo?, onPerson: () -> Unit, onChangeShare: () -> Unit, onClear: () -> Unit) {
-    val motion = MaterialTheme.motionScheme
-    // What to keep showing while it shrinks away.
-    val last = remember { mutableStateOf(info) }
-    val shown = info ?: last.value
-    SideEffect { last.value = shown }
-    AnimatedVisibility(
-        visible = info != null,
-        enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
-        exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec()),
-    ) {
-        SectionCard(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            AnimatedContent(
-                targetState = shown,
-                transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) },
-                contentKey = { it?.javaClass },
-                label = "person",
-            ) { current ->
-                when (current) {
-                    PersonInfo.OfferPurchase -> PersonOffer(stringResource(R.string.person_of_someone), onPerson)
-                    PersonInfo.OfferPayment -> PersonOffer(stringResource(R.string.person_payment_from), onPerson)
-                    is PersonInfo.Purchase -> PersonOf(
-                        current.person.name,
-                        personShareText(current.person.name, current.shareCents),
-                        onChangeShare = onChangeShare,
-                        onClear = onClear,
-                    )
-                    is PersonInfo.Payment -> PersonOf(
-                        current.person.name,
-                        stringResource(R.string.person_of, current.person.name),
-                        onChangeShare = null,
-                        onClear = onClear,
-                    )
-                    null -> Unit
-                }
-            }
-        }
-    }
-}
-
-/** A whole-width 48 dp line that offers to give the movement a person. */
-@Composable
-private fun PersonOffer(text: String, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Symbol("person_add", tint = MaterialTheme.colorScheme.primary)
-        Text(
-            text,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f),
-        )
-        Symbol("chevron_right", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** The person ([text] says whose, and their part); [onChangeShare] only for a purchase. */
-@Composable
-private fun PersonOf(name: String, text: String, onChangeShare: (() -> Unit)?, onClear: () -> Unit) {
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            PersonAvatar(name)
-            Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        }
-        Row(Modifier.align(Alignment.End)) {
-            if (onChangeShare != null) {
-                TextButton(onClick = onChangeShare) { Text(stringResource(R.string.person_change_share)) }
-            }
-            TextButton(onClick = onClear) { Text(stringResource(R.string.person_clear)) }
-        }
-    }
-}
-
-@Composable
-private fun RefundQuestion(onRefund: () -> Unit, onIncome: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            stringResource(R.string.refund_question),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(bottom = 4.dp).semantics { heading() },
-        )
-        // One under the other, so both labels fit with large text.
-        Answer("group", stringResource(R.string.refund_is_refund), onRefund)
-        Answer("savings", stringResource(R.string.refund_is_income), onIncome)
-    }
-}
-
-@Composable
-private fun Answer(icon: String, text: String, onClick: () -> Unit) {
-    FilledTonalButton(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Symbol(icon, size = 20.dp)
-        Text(text, modifier = Modifier.padding(start = 8.dp))
-    }
-}
-
-@Composable
-private fun RefundOf(info: RefundInfo.RefundOf, today: LocalDate, onUnlink: () -> Unit) {
-    val expense = info.expense
-    val name = remember(expense) { displayName(expense) }
-    // Non-breaking, so the day stays in one piece at the end of a line.
-    val day = formatShortDay(expense.bookingDate, today).replace(' ', ' ')
-    Column {
-        RefundLine("link", stringResource(R.string.refund_of, name, day))
-        TextButton(onClick = onUnlink, modifier = Modifier.align(Alignment.End)) {
-            Text(stringResource(R.string.refund_unlink))
-        }
-    }
-}
-
-@Composable
-private fun RefundLine(icon: String, text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Symbol(icon, tint = MaterialTheme.colorScheme.primary)
-        Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-    }
-}
-
-/**
- * The movement's category. A [linked] credit has its expense's, so it says that instead of
- * offering to change it; a [linkable] one ends with «Ligar a uma despesa» ([onLink]).
- */
-@Composable
-private fun CategoryCard(
+private fun EssentialCard(
     item: TransactionWithCategory,
+    today: LocalDate,
     linked: Boolean,
-    linkable: Boolean,
     onCategory: () -> Unit,
     onReset: () -> Unit,
-    onLink: () -> Unit,
 ) {
     val tx = item.transaction
     val categoryName = item.category?.name ?: stringResource(R.string.transactions_uncategorized)
@@ -541,6 +408,7 @@ private fun CategoryCard(
         Row(
             Modifier
                 .fillMaxWidth()
+                .heightIn(min = 48.dp)
                 .clickable(
                     enabled = !linked,
                     onClickLabel = stringResource(R.string.detail_change_category),
@@ -548,102 +416,153 @@ private fun CategoryCard(
                 )
                 .semantics(mergeDescendants = true) { contentDescription = description },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Crossfade(
-                targetState = item.category,
-                animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-                label = "detailAvatar",
-            ) { category -> Avatar(category) }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(R.string.detail_category),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(categoryName, style = MaterialTheme.typography.titleMedium)
-            }
-            if (!linked) Symbol("chevron_right", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                stringResource(R.string.detail_category),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            CategoryChip(item.category, categoryName, changeable = !linked)
         }
         val motion = MaterialTheme.motionScheme
-        // The two lines under the category, each a 48 dp target, close together. The outer one
-        // keeps the card's spacing out when there is neither.
         AnimatedVisibility(
-            visible = tx.categoryManual || linkable,
+            visible = tx.categoryManual,
             enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
             exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec()),
         ) {
-            Column {
-                AnimatedVisibility(
-                    visible = tx.categoryManual,
-                    enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
-                    exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec()),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Symbol(if (linked) "link" else "touch_app", size = 18.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            stringResource(if (linked) R.string.refund_follows else R.string.detail_category_manual),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f).padding(start = 8.dp),
-                        )
-                        if (!linked) TextButton(onClick = onReset) { Text(stringResource(R.string.detail_reset)) }
-                    }
-                }
-                AnimatedVisibility(
-                    visible = linkable,
-                    enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
-                    exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec()),
-                ) {
-                    // Lined up with «Escolhida por ti» above it, the whole width a 48 dp target.
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clickable(role = Role.Button, onClick = onLink),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Symbol("add_link", size = 18.dp, tint = MaterialTheme.colorScheme.primary)
-                        Text(
-                            stringResource(R.string.refund_link),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                    }
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Symbol(if (linked) "link" else "touch_app", size = 18.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    stringResource(if (linked) R.string.refund_follows else R.string.detail_category_manual),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                )
+                if (!linked) TextButton(onClick = onReset) { Text(stringResource(R.string.detail_reset)) }
             }
+        }
+        // The card's statement has no balance column: the app adds it up.
+        val balanceLabel = if (tx.account == Account.MEAL_CARD) R.string.detail_balance_calculated else R.string.detail_balance
+        Line(stringResource(balanceLabel), formatEuros(tx.balanceAfterCents))
+        Line(stringResource(R.string.detail_description), tx.description)
+        MoreDetails(item, today)
+    }
+}
+
+/** The category as a pill: its avatar and name, and a chevron when it can be changed. */
+@Composable
+private fun CategoryChip(category: CategoryEntity?, name: String, changeable: Boolean) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+        Row(
+            Modifier.padding(start = 6.dp, end = if (changeable) 8.dp else 14.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Crossfade(
+                targetState = category,
+                animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                label = "chipAvatar",
+            ) { Avatar(it, size = 28.dp) }
+            Text(name, style = MaterialTheme.typography.titleSmall)
+            if (changeable) Symbol("expand_more", size = 20.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-private fun Avatar(category: CategoryEntity?) {
+private fun Avatar(category: CategoryEntity?, size: Dp) {
     val palette = WalTheme.colors.categories
-    CategoryAvatar(icon = category?.icon, color = category?.let { palette[it.colorIndex.mod(palette.size)] })
+    CategoryAvatar(icon = category?.icon, color = category?.let { palette[it.colorIndex.mod(palette.size)] }, size = size)
 }
 
+/**
+ * «Mais detalhes»: closed at first (and kept as left when the screen is recreated); open, the
+ * kind, the account, the value date when it differs, and the statement's extra columns this
+ * movement has.
+ */
 @Composable
-private fun DetailsCard(item: TransactionWithCategory, today: LocalDate) {
+private fun MoreDetails(item: TransactionWithCategory, today: LocalDate) {
     val tx = item.transaction
-    SectionCard(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Text(stringResource(R.string.detail_details), style = MaterialTheme.typography.titleSmall)
-        Line(stringResource(R.string.detail_description), tx.description)
-        Line(stringResource(R.string.detail_kind), stringResource(tx.kind.label))
-        Line(stringResource(R.string.detail_account), stringResource(tx.account.label))
-        // The card's statement has no balance column: the app adds it up.
-        val balanceLabel = if (tx.account == Account.MEAL_CARD) R.string.detail_balance_calculated else R.string.detail_balance
-        Line(stringResource(balanceLabel), formatEuros(tx.balanceAfterCents))
-        if (tx.valueDate != tx.bookingDate) {
-            Line(stringResource(R.string.detail_value_date), formatRelativeDay(tx.valueDate, today))
+    var open by rememberSaveable(tx.id) { mutableStateOf(false) }
+    val state = stringResource(if (open) R.string.detail_more_expanded else R.string.detail_more_collapsed)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button) { open = !open }
+            // The chevron says it to the eye; this says it to TalkBack.
+            .semantics(mergeDescendants = true) { stateDescription = state },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.detail_more),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
+        Symbol(if (open) "expand_less" else "expand_more", tint = MaterialTheme.colorScheme.primary)
+    }
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        visible = open,
+        enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
+        exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec()),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Line(stringResource(R.string.detail_kind), stringResource(tx.kind.label))
+            Line(stringResource(R.string.detail_account), stringResource(tx.account.label))
+            if (tx.valueDate != tx.bookingDate) {
+                Line(stringResource(R.string.detail_value_date), formatRelativeDay(tx.valueDate, today))
+            }
+            // The statement's extra columns, only those this movement has.
+            tx.ordererName.present()?.let { Line(stringResource(R.string.detail_orderer), titleCase(it)) }
+            tx.ordererAccount.present()?.let { Line(stringResource(R.string.detail_orderer_account), it) }
+            tx.beneficiaryName.present()?.let { Line(stringResource(R.string.detail_beneficiary), titleCase(it)) }
+            tx.descriptor1.present()?.let { Line(stringResource(R.string.detail_descriptor1), it) }
+            tx.descriptor2.present()?.let { Line(stringResource(R.string.detail_descriptor2), it) }
+            tx.reference.present()?.let { Line(stringResource(R.string.detail_reference), it) }
         }
-        // The statement's extra columns, only those this movement has.
-        tx.ordererName.present()?.let { Line(stringResource(R.string.detail_orderer), titleCase(it)) }
-        tx.ordererAccount.present()?.let { Line(stringResource(R.string.detail_orderer_account), it) }
-        tx.beneficiaryName.present()?.let { Line(stringResource(R.string.detail_beneficiary), titleCase(it)) }
-        tx.descriptor1.present()?.let { Line(stringResource(R.string.detail_descriptor1), it) }
-        tx.descriptor2.present()?.let { Line(stringResource(R.string.detail_descriptor2), it) }
-        tx.reference.present()?.let { Line(stringResource(R.string.detail_reference), it) }
+    }
+}
+
+/**
+ * The actions, as a list: «Mudar categoria» (not for a credit that follows its expense), «Ligar a
+ * uma despesa» for a credit that can be linked, «É de outra pessoa» or «Pagamento de…» while the
+ * movement is nobody's, and «Ver todos nesta loja».
+ */
+@Composable
+private fun Actions(
+    item: TransactionWithCategory,
+    refund: RefundInfo?,
+    person: PersonInfo?,
+    onCategory: () -> Unit,
+    onRefund: () -> Unit,
+    onPerson: () -> Unit,
+    onSeeMerchant: (String) -> Unit,
+) {
+    val tx = item.transaction
+    val name = remember(tx.kind, tx.merchant, tx.counterparty) { displayName(tx) }
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        // As in SectionCard: this level's own content colour is the muted one.
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(vertical = 8.dp)) {
+            if (refund !is RefundInfo.RefundOf) {
+                ActionRow("category", stringResource(R.string.detail_change_category), onCategory)
+            }
+            if (refund == RefundInfo.Link) ActionRow("add_link", stringResource(R.string.refund_link), onRefund)
+            when (person) {
+                PersonInfo.OfferPurchase -> ActionRow("person_add", stringResource(R.string.person_of_someone), onPerson)
+                PersonInfo.OfferPayment -> ActionRow("person_add", stringResource(R.string.person_payment_from), onPerson)
+                else -> Unit
+            }
+            ActionRow("storefront", stringResource(R.string.detail_merchant_see_all)) { onSeeMerchant(name) }
+        }
     }
 }
 

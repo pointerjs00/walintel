@@ -5,7 +5,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
@@ -51,7 +52,7 @@ class CategoryDetailScreenshotTest {
 
     @Test
     fun movementsDark() = capture(sampleDetailState(NearBudget), ThemeMode.DARK, "category_detail_movements_dark") {
-        compose.onNodeWithText("Ver todos em Movimentos").performScrollTo()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Ver todos em Movimentos"))
     }
 
     @Test
@@ -65,13 +66,13 @@ class CategoryDetailScreenshotTest {
 
     @Test
     fun budgetSheetDark() = capture(sampleDetailState(), ThemeMode.DARK, "budget_sheet_dark") {
-        compose.onNodeWithText("Definir orçamento").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Orçamento").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitUntilAtLeastOneExists(hasText("Gravar"))
     }
 
     @Test
     fun budgetSheetWithBudgetLight() = capture(sampleDetailState(NearBudget), ThemeMode.LIGHT, "budget_sheet_light") {
-        compose.onNodeWithText("Orçamento: 61,10 € de 70,00 €").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Orçamento").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitUntilAtLeastOneExists(hasText("Remover orçamento"))
     }
 

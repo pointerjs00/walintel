@@ -2,6 +2,12 @@ package pt.walintel.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -36,7 +42,11 @@ import androidx.compose.runtime.setValue
 import pt.walintel.core.tips.Tip
 import pt.walintel.data.TransactionFilter
 import pt.walintel.ui.analysis.staticAnalysis
+import pt.walintel.ui.analysis.staticAnalysisPage
+import pt.walintel.ui.navigation.AnalysisPage
+import pt.walintel.ui.navigation.AnalysisPageRoute
 import pt.walintel.ui.home.sampleHomeState
+import pt.walintel.ui.home.fullHomeState
 import pt.walintel.ui.navigation.AnalysisRoute
 import pt.walintel.ui.navigation.RecapRoute
 import pt.walintel.ui.navigation.TransactionsRoute
@@ -69,14 +79,14 @@ class NavigationTest {
     fun startsOnHome() {
         start()
         compose.onNodeWithText(HomeTitle).assertIsDisplayed()
-        compose.onNodeWithText("Movimentos").assertDoesNotExist()
+        transactionsTitle().assertDoesNotExist()
     }
 
     @Test
     fun tappingTransactionsShowsTransactionsScreen() {
         start()
-        compose.onNodeWithContentDescription("Movimentos").performClick()
-        compose.onNodeWithText("Movimentos").assertIsDisplayed()
+        tab("Movimentos").performClick()
+        transactionsTitle().assertIsDisplayed()
         compose.onNodeWithText(HomeTitle).assertDoesNotExist()
     }
 
@@ -113,21 +123,21 @@ class NavigationTest {
     @Test
     fun backFromTransactionsReturnsHome() {
         start()
-        compose.onNodeWithContentDescription("Movimentos").performClick()
-        compose.onNodeWithText("Movimentos").assertIsDisplayed()
+        tab("Movimentos").performClick()
+        transactionsTitle().assertIsDisplayed()
 
         pressBack()
 
         compose.onNodeWithText(HomeTitle).assertIsDisplayed()
-        compose.onNodeWithText("Movimentos").assertDoesNotExist()
+        transactionsTitle().assertDoesNotExist()
         compose.activityRule.scenario.onActivity { assertFalse(it.isFinishing) }
     }
 
     @Test
     fun tabsDoNotPileUpSoBackOnHomeLeavesTheApp() {
         start()
-        compose.onNodeWithContentDescription("Movimentos").performClick()
-        compose.onNodeWithContentDescription("Início").performClick()
+        tab("Movimentos").performClick()
+        tab("Início").performClick()
         compose.onNodeWithText(HomeTitle).assertIsDisplayed()
 
         pressBack()
@@ -140,14 +150,14 @@ class NavigationTest {
         compose.setContent {
             WalIntelRoot(home = staticHome(), transactions = selectableTransactions(), settingsScreens = staticSettingsScreens())
         }
-        compose.onNodeWithContentDescription("Movimentos").performClick()
+        tab("Movimentos").performClick()
         compose.onNodeWithText("Pingo Doce M").performTouchInput { longClick() }
         compose.onNodeWithText("1 selecionado").assertIsDisplayed()
 
         pressBack()
 
         compose.onNodeWithText("1 selecionado").assertDoesNotExist()
-        compose.onNodeWithText("Movimentos").assertIsDisplayed()
+        transactionsTitle().assertIsDisplayed()
 
         pressBack()
 
@@ -168,8 +178,8 @@ class NavigationTest {
             )
         }
 
-        // Scrolled into view it may sit under the floating bar, so it is clicked through its action.
-        compose.onNodeWithContentDescription("Supermercado", substring = true).performScrollTo()
+        // Scrolled into view it may sit under the bottom bar, so it is clicked through its action.
+        compose.onNodeWithContentDescription("Supermercado, 23,50 €, 32%").performScrollTo()
             .performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
 
@@ -178,24 +188,44 @@ class NavigationTest {
     }
 
     @Test
+    fun aRecentMovementOpensTheMonthsMovementsWithItsDetail() {
+        lateinit var backStack: NavBackStack<NavKey>
+        compose.setContent {
+            backStack = rememberNavBackStack(HomeRoute)
+            WalIntelRoot(
+                backStack = backStack,
+                home = staticHome(fullHomeState()),
+                transactions = staticTransactions(),
+                settingsScreens = staticSettingsScreens(),
+            )
+        }
+
+        compose.onNode(hasContentDescription("Pingo Doce", substring = true)).performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+
+        assertEquals(TransactionsRoute(TransactionFilter(month = November), openDetail = 1L), backStack.last())
+    }
+
+    @Test
     fun theBarHasThreeTabsAndBackFromAnalysisReturnsHome() {
         start()
-        compose.onNodeWithContentDescription("Início").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Movimentos").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Análise").performClick()
+        tab("Início").assertIsDisplayed()
+        tab("Movimentos").assertIsDisplayed()
+        tab("Análise").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Onde gastas mais").assertExists()
+        compose.onNodeWithText("Últimos 6 meses").assertExists()
         compose.onNodeWithText("Por categoria").assertDoesNotExist()
 
         pressBack()
 
         compose.onNodeWithText(HomeTitle).assertIsDisplayed()
-        compose.onNodeWithText("Onde gastas mais").assertDoesNotExist()
+        compose.onNodeWithText("Últimos 6 meses").assertDoesNotExist()
         compose.activityRule.scenario.onActivity { assertFalse(it.isFinishing) }
     }
 
     @Test
-    fun aTipOpensAnalysisOnTheMonthOfHome() {
+    fun aTipThatIsNotAboutACategoryOpensTheTipsPageOverAnalysisOnTheMonthOfHome() {
         lateinit var backStack: NavBackStack<NavKey>
         var analysisMonth: YearMonth? = null
         val tip = Tip.SmallSpendsTip(totalCents = 1_230, annualProjectionCents = 14_760, month = November)
@@ -208,19 +238,28 @@ class NavigationTest {
                 backStack = backStack,
                 home = { padding, nav ->
                     // Início reports the month on screen, as HomeDestination does.
-                    LaunchedEffect(Unit) { nav.onMonthShown(October) }
+                    LaunchedEffect(Unit) { nav.onMonthShown(November) }
                     staticHome(state)(padding, nav)
                 },
-                analysis = { _, nav -> Text("Análise de ${nav.month()}").also { analysisMonth = nav.month() } },
+                analysis = { padding, nav ->
+                    analysisMonth = nav.month()
+                    staticAnalysis()(padding, nav)
+                },
+                analysisPage = staticAnalysisPage(),
                 settingsScreens = staticSettingsScreens(),
             )
         }
 
-        compose.onNodeWithText("Ver").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        // The tip is a card: tapping it is «Ver».
+        compose.onNodeWithText("PEQUENOS GASTOS").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
 
-        assertEquals(AnalysisRoute, backStack.last())
-        assertEquals(October, analysisMonth)
+        assertEquals(listOf(HomeRoute, AnalysisRoute, AnalysisPageRoute(AnalysisPage.TIPS, November)), backStack.toList())
+
+        pressBack()
+
+        assertEquals(listOf(HomeRoute, AnalysisRoute), backStack.toList())
+        assertEquals(November, analysisMonth)
     }
 
     @Test
@@ -261,13 +300,13 @@ class NavigationTest {
                 onRecapOpened = { request = null },
             )
         }
-        compose.onNodeWithContentDescription("Início").assertIsDisplayed()
+        tab("Início").assertIsDisplayed()
 
         request = November
         compose.waitForIdle()
         assertEquals(listOf(HomeRoute, RecapRoute(November)), backStack.toList())
         assertEquals(null, request)
-        compose.onNodeWithContentDescription("Início").assertDoesNotExist()
+        tab("Início").assertDoesNotExist()
 
         // Asked again while it is open (the same month or another): still only one.
         request = November
@@ -299,6 +338,141 @@ class NavigationTest {
 
         assertEquals(listOf(HomeRoute, AnalysisRoute), backStack.toList())
         compose.onNodeWithText("Análise de 2026-10").assertIsDisplayed()
+    }
+
+    @Test
+    fun anEntryOfAnalysisPushesItsPageAndBackReturnsToTheOverviewOnTheSameMonth() {
+        lateinit var backStack: NavBackStack<NavKey>
+        var analysisMonth: YearMonth? = null
+        compose.setContent {
+            backStack = rememberNavBackStack(HomeRoute, AnalysisRoute as NavKey)
+            WalIntelRoot(
+                backStack = backStack,
+                home = staticHome(),
+                analysis = { padding, nav ->
+                    analysisMonth = nav.month()
+                    staticAnalysis()(padding, nav)
+                },
+                analysisPage = staticAnalysisPage(),
+                settingsScreens = staticSettingsScreens(),
+            )
+        }
+
+        compose.onNode(hasText("Fixos") and hasClickAction()).performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+
+        assertEquals(listOf(HomeRoute, AnalysisRoute, AnalysisPageRoute(AnalysisPage.FIXED, November)), backStack.toList())
+        // The page's back arrow shows, and the bar keeps Análise selected.
+        compose.onNodeWithContentDescription("Voltar").assertIsDisplayed()
+        tab("Análise").assertIsSelected()
+
+        pressBack()
+
+        assertEquals(listOf(HomeRoute, AnalysisRoute), backStack.toList())
+        assertEquals(null, analysisMonth)
+        compose.onNode(hasText("Fixos") and hasClickAction()).assertExists()
+    }
+
+    @Test
+    fun acertosOfHomeOpensTheSettlePageOverAnalysisOnThatMonth() {
+        lateinit var backStack: NavBackStack<NavKey>
+        var analysisMonth: YearMonth? = null
+        compose.setContent {
+            backStack = rememberNavBackStack(HomeRoute)
+            WalIntelRoot(
+                backStack = backStack,
+                home = { _, nav -> Button(onClick = { nav.openSettle(October) }) { Text("Acertar") } },
+                analysis = { padding, nav ->
+                    analysisMonth = nav.month()
+                    staticAnalysis()(padding, nav)
+                },
+                analysisPage = staticAnalysisPage(),
+                settingsScreens = staticSettingsScreens(),
+            )
+        }
+
+        compose.onNodeWithText("Acertar").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(HomeRoute, AnalysisRoute, AnalysisPageRoute(AnalysisPage.SETTLE, October)), backStack.toList())
+
+        pressBack()
+
+        assertEquals(listOf(HomeRoute, AnalysisRoute), backStack.toList())
+        assertEquals(October, analysisMonth)
+    }
+
+    @Test
+    fun choosingAnotherTabFromAPageNeverStacksPages() {
+        lateinit var backStack: NavBackStack<NavKey>
+        compose.setContent {
+            backStack = rememberNavBackStack(HomeRoute, AnalysisRoute as NavKey, AnalysisPageRoute(AnalysisPage.SPENDING, November) as NavKey)
+            WalIntelRoot(
+                backStack = backStack,
+                home = staticHome(),
+                transactions = staticTransactions(),
+                analysis = staticAnalysis(),
+                analysisPage = staticAnalysisPage(),
+                settingsScreens = staticSettingsScreens(),
+            )
+        }
+
+        tab("Movimentos").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(HomeRoute, TransactionsRoute()), backStack.toList())
+    }
+
+    @Test
+    fun theAnalysisTabOnAPageGoesBackToTheOverview() {
+        lateinit var backStack: NavBackStack<NavKey>
+        compose.setContent {
+            backStack = rememberNavBackStack(HomeRoute, AnalysisRoute as NavKey, AnalysisPageRoute(AnalysisPage.BALANCE, November) as NavKey)
+            WalIntelRoot(
+                backStack = backStack,
+                home = staticHome(),
+                analysis = staticAnalysis(),
+                analysisPage = staticAnalysisPage(),
+                settingsScreens = staticSettingsScreens(),
+            )
+        }
+
+        tab("Análise").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(HomeRoute, AnalysisRoute), backStack.toList())
+    }
+
+    /** The Movimentos screen's own title (the bar's tab has the same text, but is selectable). */
+    private fun transactionsTitle() = compose.onNode(hasText("Movimentos") and !isSelectable())
+
+    /** A tab of the bottom bar: its label is in the item, which is selectable. */
+    private fun tab(label: String) = compose.onNode(hasText(label) and isSelectable())
+
+    @Test
+    fun theBarShowsEveryLabelAndMarksTheActiveTab() {
+        start()
+        tab("Início").assertIsDisplayed().assertIsSelected()
+        tab("Movimentos").assertIsDisplayed().assertIsNotSelected()
+        tab("Análise").assertIsDisplayed()
+
+        tab("Movimentos").performClick()
+        compose.waitForIdle()
+
+        tab("Movimentos").assertIsDisplayed().assertIsSelected()
+        tab("Início").assertIsDisplayed().assertIsNotSelected()
+        tab("Análise").assertIsDisplayed().assertIsNotSelected()
+    }
+
+    @Test
+    fun analysisHasNoSettingsButton() {
+        start()
+        tab("Análise").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Últimos 6 meses").assertExists()
+        compose.onNodeWithContentDescription("Definições").assertDoesNotExist()
     }
 
     private fun pressBack() {

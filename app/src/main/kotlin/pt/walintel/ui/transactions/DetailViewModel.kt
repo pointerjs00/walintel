@@ -21,11 +21,18 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import pt.walintel.analysis.toMovement
+import pt.walintel.analysis.toMovements
 import pt.walintel.categorizing.RuleLearner
+import pt.walintel.categorizing.ruleOf
+import pt.walintel.core.analysis.MonthTotal
+import pt.walintel.core.analysis.Movement
 import pt.walintel.core.analysis.REFUND_WINDOW_DAYS
+import pt.walintel.core.analysis.counterpartKey
 import pt.walintel.core.analysis.counterpartyKey
+import pt.walintel.core.analysis.merchantMonthly
 import pt.walintel.core.analysis.ownAmountCents
 import pt.walintel.core.analysis.refundCandidates
+import pt.walintel.core.analysis.spendCents
 import pt.walintel.core.analysis.yourShareCents
 import pt.walintel.core.rules.CategoryType
 import pt.walintel.core.rules.RuleSuggestion
@@ -33,9 +40,12 @@ import pt.walintel.core.statement.TransactionKind
 import pt.walintel.data.CategoryRepository
 import pt.walintel.data.PersonRepository
 import pt.walintel.data.RefundRepository
+import pt.walintel.data.RuleRepository
 import pt.walintel.data.TransactionRepository
 import pt.walintel.data.db.CategoryEntity
 import pt.walintel.data.db.PersonEntity
+import pt.walintel.data.db.RuleEntity
+import pt.walintel.data.db.RuleWithCategory
 import pt.walintel.data.db.TransactionEntity
 import pt.walintel.data.db.TransactionWithCategory
 import pt.walintel.di.ApplicationScope
@@ -43,10 +53,17 @@ import pt.walintel.ui.categories.CategoryDraft
 import pt.walintel.ui.categories.nameError
 import java.time.Clock
 import java.time.LocalDate
+import java.time.YearMonth
 import javax.inject.Inject
 
 /** How long typing in the note must pause before it is saved. */
 internal const val NOTE_DEBOUNCE_MS = 500L
+
+/** «Nesta loja» shows this many months, ending at the current one. */
+internal const val MERCHANT_MONTHS = 6
+
+/** «Nesta loja» only shows with spending in at least this many of its months. */
+internal const val MERCHANT_MIN_MONTHS = 2
 
 /**
  * The question asked after choosing [categoryId] for movement [txId]: learn [suggestion] as a
@@ -76,10 +93,15 @@ sealed interface RefundInfo {
     data class RefundOf(val expense: TransactionEntity) : RefundInfo
 
     /**
-     * An expense with credits linked: what was paid, received back, and is left to the user
-     * (negative when more was received than paid).
+     * An expense with [credits] linked (oldest first): what was paid, received back, and is left
+     * to the user (negative when more was received than paid).
      */
-    data class Split(val paidCents: Long, val receivedCents: Long, val shareCents: Long) : RefundInfo
+    data class Split(
+        val paidCents: Long,
+        val receivedCents: Long,
+        val shareCents: Long,
+        val credits: List<TransactionEntity> = emptyList(),
+    ) : RefundInfo
 }
 
 /** What the detail says about people; a movement with nothing to say has none. */
@@ -123,6 +145,18 @@ data class DetailUiState(
     val people: List<PersonEntity> = emptyList(),
     val pickingPerson: Boolean = false,
     val personQuestion: PersonQuestion? = null,
+    /**
+     * The rule that gives the open movement its category, matched as the import matches; null
+     * when the category was chosen by hand or no rule gives it.
+     */
+    val rule: RuleEntity? = null,
+    /**
+     * The spending at the open movement's shop in each of the last [MERCHANT_MONTHS] months
+     * (never negative), oldest first; null with spending in fewer than [MERCHANT_MIN_MONTHS].
+     */
+    val merchantHistory: List<MonthTotal>? = null,
+    /** How many times and how much was spent at that shop this month, with [merchantHistory]. */
+    val merchantThisMonth: Pair<Int, Long>? = null,
 )
 
 sealed interface DetailEvent {
@@ -148,6 +182,7 @@ class DetailViewModel @Inject constructor(
     private val transactions: TransactionRepository,
     private val categories: CategoryRepository,
     private val learner: RuleLearner,
+    private val rules: RuleRepository,
     private val refunds: RefundRepository,
     private val people: PersonRepository,
     @ApplicationScope private val appScope: CoroutineScope,
@@ -164,17 +199,31 @@ class DetailViewModel @Inject constructor(
     val events: Flow<DetailEvent> = _events.receiveAsFlow()
 
     /**
-     * The open movement with its refund and person info, together so the sheet never opens with
-     * half of it.
+     * The open movement with its refund and person info, its rule and its shop's history, together
+     * so the sheet never opens with half of it.
      */
     private val content: Flow<Content?> = openId.flatMapLatest { id ->
         if (id == null) {
             flowOf(null)
         } else {
-            combine(transactions.observeOne(id), refunds.observeAll(), people.observeAll()) { item, links, everyone ->
+            combine(
+                transactions.observeOne(id),
+                refunds.observeAll(),
+                people.observeAll(),
+                rules.observeAll(),
+                // Archived categories too: old movements still show theirs.
+                categories.observeAll(includeArchived = true),
+            ) { item, links, everyone, allRules, allCategories ->
                 item?.let {
                     val refund = refundInfo(it, links)
-                    Content(it, refund, personInfo(it.transaction, refund, everyone), everyone)
+                    Content(
+                        item = it,
+                        refund = refund,
+                        person = personInfo(it.transaction, refund, everyone),
+                        people = everyone,
+                        rule = ruleOf(it.transaction, allRules.map(RuleWithCategory::rule)),
+                        merchant = merchantStats(it.transaction, allCategories.associateBy(CategoryEntity::id)),
+                    )
                 }
             }
         }
@@ -199,6 +248,9 @@ class DetailViewModel @Inject constructor(
             people = content?.people.orEmpty(),
             pickingPerson = asking.person.picking && content != null,
             personQuestion = asking.person.question,
+            rule = content?.rule,
+            merchantHistory = content?.merchant?.history,
+            merchantThisMonth = content?.merchant?.thisMonth,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DetailUiState())
 
@@ -337,6 +389,16 @@ class DetailViewModel @Inject constructor(
         appScope.launch { refunds.unlink(txId) }
     }
 
+    /**
+     * From the open expense's split: unlinks [creditId], one of the credits linked to it, and
+     * hands that credit back to the rules.
+     */
+    fun unlinkCredit(creditId: Long) {
+        val credits = (state.value.refund as? RefundInfo.Split)?.credits ?: return
+        if (credits.none { it.id == creditId }) return
+        appScope.launch { refunds.unlink(creditId) }
+    }
+
     /** «É de outra pessoa» or «Pagamento de…»: the person picker. */
     fun openPersonPicker() = personUi.update { it.copy(picking = true) }
 
@@ -417,6 +479,7 @@ class DetailViewModel @Inject constructor(
             }
         }
         val credits = transactions.get(links.filterValues { it == tx.id }.keys)
+            .sortedWith(compareBy({ it.bookingDate }, { it.orderInDay }, { it.id }))
         if (credits.isEmpty()) return null
         // What the user paid is their own share: a person's part is theirs to pay back.
         val expense = tx.toMovement(emptyMap())
@@ -424,7 +487,21 @@ class DetailViewModel @Inject constructor(
             paidCents = -expense.amountCents,
             receivedCents = credits.sumOf { it.amountCents },
             shareCents = yourShareCents(expense, credits.map { it.toMovement(emptyMap()) }),
+            credits = credits,
         )
+    }
+
+    /**
+     * «Nesta loja» for [tx]: the spending at its shop (the same grouping and sums as Análise's
+     * shops) in each of the last [MERCHANT_MONTHS] months, and this month's visits and total.
+     * «Now» is the month of the latest movement, as everywhere in the app, not the phone's date.
+     * Null with spending in fewer than [MERCHANT_MIN_MONTHS] of them.
+     */
+    private suspend fun merchantStats(tx: TransactionEntity, byId: Map<Long, CategoryEntity>): MerchantStats? {
+        val end = transactions.observeLatest().first()?.let { YearMonth.from(it.bookingDate) } ?: YearMonth.now(clock)
+        val start = end.minusMonths(MERCHANT_MONTHS - 1L)
+        val movements = transactions.between(start.atDay(1), end.atEndOfMonth()).toMovements(byId)
+        return merchantStats(tx.toMovement(byId).counterpartKey(), movements, end)
     }
 
     /**
@@ -485,7 +562,25 @@ private data class Content(
     val refund: RefundInfo?,
     val person: PersonInfo?,
     val people: List<PersonEntity>,
+    val rule: RuleEntity?,
+    val merchant: MerchantStats?,
 )
+
+/** «Nesta loja»: [history] of the months, and this month's (visits, total). */
+internal data class MerchantStats(val history: List<MonthTotal>, val thisMonth: Pair<Int, Long>)
+
+/**
+ * The shop [key]'s spending in each of the [MERCHANT_MONTHS] months of [movements] ending at
+ * [endMonth], with refunds that outweigh a month's spending counted as nothing; and how many
+ * spending movements and how much in [endMonth]. Null with spending in fewer than
+ * [MERCHANT_MIN_MONTHS] months.
+ */
+internal fun merchantStats(key: String, movements: List<Movement>, endMonth: YearMonth): MerchantStats? {
+    val history = merchantMonthly(movements, key, endMonth, MERCHANT_MONTHS).map { it.copy(cents = it.cents.coerceAtLeast(0)) }
+    if (history.count { it.cents > 0 } < MERCHANT_MIN_MONTHS) return null
+    val visits = movements.count { it.counterpartKey() == key && YearMonth.from(it.date) == endMonth && it.spendCents() > 0 }
+    return MerchantStats(history, visits to history.last().cents)
+}
 
 /**
  * What the detail offers about people for [tx] (see [PersonInfo]): its person, or the offer to

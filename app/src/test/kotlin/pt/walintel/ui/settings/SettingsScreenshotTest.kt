@@ -102,10 +102,10 @@ class SettingsScreenshotTest {
     )
 
     @Test
-    fun rulesDark() = capture(ThemeMode.DARK, "rules_list_dark", SettingsRoute, RulesRoute)
+    fun rulesDark() = capture(ThemeMode.DARK, "rules_list_dark", SettingsRoute, RulesRoute())
 
     @Test
-    fun ruleEditorDark() = capture(ThemeMode.DARK, "rules_editor_dark", SettingsRoute, RulesRoute) {
+    fun ruleEditorDark() = capture(ThemeMode.DARK, "rules_editor_dark", SettingsRoute, RulesRoute()) {
         compose.onNodeWithText("Ordenados → Ordenado").performClick()
     }
 

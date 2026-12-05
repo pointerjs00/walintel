@@ -9,6 +9,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -136,6 +137,10 @@ class PersonDetailTest {
 
     private fun waitFor(text: String) = compose.waitUntilAtLeastOneExists(hasText(text, substring = true), timeoutMillis = 5_000)
 
+    /** Waits for the split's bar, which reads its sums as one sentence ([text]). */
+    private fun waitForSummary(text: String) =
+        compose.waitUntilAtLeastOneExists(hasContentDescription(text, substring = true), timeoutMillis = 5_000)
+
     private fun gone(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isEmpty()
 
     /** Waits for [condition], idling the main looper (where the view models' states arrive) on each check. */
@@ -162,7 +167,7 @@ class PersonDetailTest {
 
         settle { tx(purchase).personId == mae }
         assertNull(tx(purchase).personShareCents)
-        waitFor("De: Mãe · parte dela 50,00 €")
+        waitForSummary("De: Mãe · parte dela 50,00 €")
         assertTrue(gone("É de outra pessoa"))
 
         // Análise: the purchase is the Mãe's, so only the 20 € at the bakery are the user's.
@@ -178,7 +183,7 @@ class PersonDetailTest {
     fun partialShare() {
         runBlocking { db.transactionDao().setPerson(listOf(purchase), mae) }
         show(purchase)
-        waitFor("De: Mãe · parte dela 50,00 €")
+        waitForSummary("De: Mãe · parte dela 50,00 €")
 
         compose.onNodeWithText("Mudar parte").performClick()
         waitFor("De 0 a 50,00 €. Vazio é a compra toda.")
@@ -192,7 +197,7 @@ class PersonDetailTest {
         compose.onNodeWithTag(EuroSheetTags.SAVE).performClick()
 
         settle { tx(purchase).personShareCents == 3_000L }
-        waitFor("De: Mãe · parte dela 30,00 €")
+        waitForSummary("De: Mãe · parte dela 30,00 €")
 
         // Cents, with a comma.
         compose.onNodeWithText("Mudar parte").performClick()
@@ -200,7 +205,7 @@ class PersonDetailTest {
         compose.onNodeWithTag(EuroSheetTags.AMOUNT).performTextReplacement("12,50")
         compose.onNodeWithTag(EuroSheetTags.SAVE).performClick()
         settle { tx(purchase).personShareCents == 1_250L }
-        waitFor("De: Mãe · parte dela 12,50 €")
+        waitForSummary("De: Mãe · parte dela 12,50 €")
 
         // Nothing of it hers is a share too.
         compose.onNodeWithText("Mudar parte").performClick()
@@ -208,7 +213,7 @@ class PersonDetailTest {
         compose.onNodeWithTag(EuroSheetTags.AMOUNT).performTextReplacement("0")
         compose.onNodeWithTag(EuroSheetTags.SAVE).performClick()
         settle { tx(purchase).personShareCents == 0L }
-        waitFor("De: Mãe · parte dela 0,00 €")
+        waitForSummary("De: Mãe · parte dela 0,00 €")
 
         // Empty is the whole purchase again.
         compose.onNodeWithText("Mudar parte").performClick()
@@ -217,7 +222,7 @@ class PersonDetailTest {
         compose.onNodeWithTag(EuroSheetTags.SAVE).performClick()
 
         settle { tx(purchase).personShareCents == null }
-        waitFor("De: Mãe · parte dela 50,00 €")
+        waitForSummary("De: Mãe · parte dela 50,00 €")
     }
 
     @Test
@@ -279,7 +284,7 @@ class PersonDetailTest {
         val ines = runBlocking { db.personDao().getAll() }.single { it.name == "INÊS EXEMPLO" }
         assertEquals(ines.id, tx(purchase).personId)
         // Not a family word: no article.
-        waitFor("De: INÊS EXEMPLO · parte: 50,00 €")
+        waitForSummary("De: INÊS EXEMPLO · parte: 50,00 €")
     }
 
     @Test
@@ -297,7 +302,7 @@ class PersonDetailTest {
         val refunds = RefundRepository(db, RuleLearner(db, RuleRepository(db, TestClock)))
         runBlocking { refunds.link(transfer, purchase) }
         show(purchase)
-        waitFor("a tua parte")
+        waitForSummary("a tua parte")
         assertTrue(gone("É de outra pessoa"))
 
         runBlocking { refunds.unlink(transfer) }

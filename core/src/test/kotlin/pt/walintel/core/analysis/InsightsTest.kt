@@ -54,6 +54,16 @@ class InsightsTest {
     }
 
     @Test
+    fun `topMerchantsIn ignores merchants of other categories`() {
+        val ms = listOf(
+            exp(d(2026, 11, 2), -1000, "MERCEARIA DO BAIRRO", cat = 1),
+            exp(d(2026, 11, 3), -9000, "LOJA EXEMPLO", cat = 2),
+            exp(d(2026, 11, 4), -400, "MERCEARIA DO BAIRRO", cat = 1),
+        )
+        assertEquals(listOf(MerchantTotal("M:MERCEARIA DO BAIRRO", 1400, 2, 700)), topMerchantsIn(ms, 1, nov))
+    }
+
+    @Test
     fun `topMerchants and smallSpends count only the own share`() {
         // 50 € at the shop, 30 € of it someone else's; and 4 € more of the user's own.
         val shared = exp(d(2026, 11, 2), ownAmountCents(-50_00, 7, 30_00), "PINGO DOCE").copy(fullAmountCents = -50_00)

@@ -33,7 +33,7 @@ class RulesScreenTest {
 
     private val saved = mutableListOf<RuleDraft>()
 
-    private fun show() = compose.setContent {
+    private fun show(editRuleId: Long? = null) = compose.setContent {
         WalIntelTheme {
             RulesScreen(
                 state = RulesUiState(SampleRuleRows, DefaultCategoryEntities, loaded = true),
@@ -41,8 +41,25 @@ class RulesScreenTest {
                 onBack = {},
                 onSave = { saved += it },
                 onDelete = {},
+                editRuleId = editRuleId,
             )
         }
+    }
+
+    /** From a movement's «Editar»: the Regras open with that rule's editor. */
+    @Test
+    fun aRuleAskedForOpensWithItsEditor() {
+        show(editRuleId = 103)
+        compose.waitUntilAtLeastOneExists(hasText("Editar regra"))
+        compose.onNode(hasSetTextAction() and hasText("PINGO DOCE")).assertIsDisplayed()
+    }
+
+    @Test
+    fun aRuleThatIsGoneOpensNoEditor() {
+        show(editRuleId = 999)
+        compose.waitForIdle()
+        compose.onNodeWithText("Editar regra").assertDoesNotExist()
+        compose.onNodeWithText("Nova regra").assertIsDisplayed()
     }
 
     @Test
