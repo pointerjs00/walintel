@@ -22,7 +22,7 @@ Três princípios guiam a app:
 - **Pouco trabalho manual.** A app aprende as regras de categorização à medida que usas, para não
   teres de classificar tudo todos os meses.
 
-## O que faz hoje (0.8.0)
+## O que faz hoje (0.8.1)
 
 - **Importar:** lê o extrato da conta à ordem (`.xlsx`) e o do cartão refeição (`.xls`). Podes
   escolher o ficheiro na app ou usar «Abrir com» a partir de outra app. Os movimentos repetidos

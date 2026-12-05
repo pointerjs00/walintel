@@ -35,15 +35,14 @@ class ProductReader(
             return ReadResult.Failed(if (isTimeout(e)) "tempo esgotado" else "erro de rede", mode)
         }
         if (page.status !in 200..299) return ReadResult.Failed("bloqueado (${page.status})", mode)
-        if (isChallengePage(page.html)) return ReadResult.Failed("página de desafio", mode)
         val info = try {
             extractProduct(page.html, page.finalUrl)
         } catch (e: Exception) {
-            return ReadResult.Failed("sem preço", mode)
+            null
         }
-        val price = info.priceCents
-        if (price == null || price <= 0) return ReadResult.Failed("sem preço", mode)
-        return ReadResult.Ok(info, page.finalUrl, mode)
+        val price = info?.priceCents
+        if (info != null && price != null && price > 0) return ReadResult.Ok(info, page.finalUrl, mode)
+        return ReadResult.Failed(if (isChallengePage(page.html)) "página de desafio" else "sem preço", mode)
     }
 
     private fun isTimeout(e: Throwable): Boolean =

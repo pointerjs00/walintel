@@ -9,7 +9,10 @@ import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -18,12 +21,22 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import pt.walintel.core.wishlist.OfferDto
 import pt.walintel.core.wishlist.PhoneReadRequest
+import pt.walintel.wishlist.ApiError
 import pt.walintel.wishlist.PhoneSearchTarget
 import pt.walintel.wishlist.WishlistRepository
 import pt.walintel.wishlist.phone.PageRead
 import pt.walintel.wishlist.phone.PhoneSearchSession
 import pt.walintel.wishlist.phone.SearchState
 import pt.walintel.wishlist.phone.readPageOffMain
+
+/** What became of a link shared to the app while «Procurar noutras lojas» is open. */
+sealed interface ShareNotice {
+    /** «Oferta adicionada: Worten»: [store] is the offer's, as the server names it. */
+    data class Added(val store: String) : ShareNotice
+
+    /** Not added: the server's text (or the app's words for no server); [error] is null for anything else. */
+    data class Failed(val error: ApiError?) : ShareNotice
+}
 
 /**
  * Holds the [PhoneSearchSession] of «Procurar noutras lojas», so it outlives the screen (a rotation,
@@ -36,6 +49,8 @@ class PhoneSearchViewModel internal constructor(
     private val productId: Long,
     private val target: suspend (Long) -> PhoneSearchTarget?,
     private val send: suspend (Long, PhoneReadRequest) -> Result<OfferDto>,
+    /** A store link added to a product, read by the server (`POST /products/{id}/offers`). */
+    private val addOffer: suspend (Long, String) -> Result<OfferDto>,
     private val read: suspend (html: String, url: String) -> PageRead = readPageOffMain,
     checkServer: suspend () -> Result<Unit> = { Result.success(Unit) },
 ) : ViewModel() {
@@ -44,7 +59,7 @@ class PhoneSearchViewModel internal constructor(
         @Assisted productId: Long,
         repository: WishlistRepository,
     ) : this(
-        productId, repository::phoneSearchTarget, repository::addPhoneOffer,
+        productId, repository::phoneSearchTarget, repository::addPhoneOffer, repository::addOffer,
         checkServer = { repository.checkServer().map { } },
     )
 
@@ -118,6 +133,39 @@ class PhoneSearchViewModel internal constructor(
 
     fun next() {
         session.value?.next()
+    }
+
+    private val _notices = Channel<ShareNotice>(Channel.BUFFERED)
+
+    /** What became of each link shared to the app while the search is open, once each. */
+    val notices: Flow<ShareNotice> = _notices.receiveAsFlow()
+
+    /**
+     * A product link shared to the app («Partilhar → WalIntel») while the search is open: added to
+     * this product, the server reads it (without a price it can be updated or written later). A page
+     * of the current store counts as its offer and the next store opens.
+     */
+    fun addShared(url: String) {
+        viewModelScope.launch {
+            val result = try {
+                addOffer(productId, url)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            result.fold(
+                onSuccess = { offer ->
+                    // The server's store name: it follows the store app's short and redirect links.
+                    session.value?.addedByShare(offer.store)
+                    _notices.send(ShareNotice.Added(offer.store))
+                },
+                onFailure = { error ->
+                    Log.e("WalIntel", "Shared offer failed", error)
+                    _notices.send(ShareNotice.Failed(error as? ApiError))
+                },
+            )
+        }
     }
 
     /** The screen left the foreground: nothing is read until [onResume]. */

@@ -55,6 +55,15 @@ class ProductReaderTest {
     }
 
     @Test
+    fun priceWithAntiBotTagIsOk() = runTest {
+        val html = product("49.90").replace("</head>", """<script src="https://js.datadome.co/tags.js"></script></head>""")
+        val browser = Fake { error("não devia ser chamado") }
+        val r = reader(Fake { page(200, html) }, browser).read(url)
+        assertEquals(4990L, assertIs<ReadResult.Ok>(r).info.priceCents)
+        assertEquals(0, browser.calls)
+    }
+
+    @Test
     fun bothChallengeIsFailedNeverZeroPrice() = runTest {
         val r = reader(Fake { page(200, challenge) }, Fake { page(200, challenge) }).read(url)
         assertEquals(ReadResult.Failed("página de desafio", ReadMode.BROWSER), r)

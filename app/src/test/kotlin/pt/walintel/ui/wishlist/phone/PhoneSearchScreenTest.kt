@@ -96,6 +96,8 @@ class PhoneSearchScreenTest {
 
         override fun historyIndex() = index
 
+        override fun currentUrl(): String? = url.ifEmpty { null }
+
         var snapshots = 0
 
         override suspend fun snapshot(): Pair<String, String>? {
@@ -146,6 +148,9 @@ class PhoneSearchScreenTest {
         var check: Result<Unit> = Result.success(Unit)
         var stores = listOf("Worten", "FNAC", "Darty")
         val copied = mutableListOf<String>()
+        val shared = mutableListOf<String>()
+        var shareAnswer: Result<OfferDto>? = null
+        val opened = mutableListOf<String>()
     }
 
     private fun dto() = OfferDto(
@@ -162,6 +167,7 @@ class PhoneSearchScreenTest {
                 b.sending?.await()
                 b.answer ?: Result.success(dto())
             },
+            addOffer = { _, link -> b.shared += link; b.shareAnswer ?: Result.success(dto()) },
             read = { html, url -> PhonePageReader.read(html, url) },
             checkServer = { b.check },
         ),
@@ -170,7 +176,12 @@ class PhoneSearchScreenTest {
     private var closed = 0
     private lateinit var back: OnBackPressedDispatcher
 
-    private fun show(b: Backend = Backend(), host: FakePageHost = FakePageHost(), owner: Owner = Owner()): Pair<Backend, FakePageHost> {
+    private fun show(
+        b: Backend = Backend(),
+        host: FakePageHost = FakePageHost(),
+        owner: Owner = Owner(),
+        shared: androidx.compose.runtime.MutableState<String?> = androidx.compose.runtime.mutableStateOf(null),
+    ): Pair<Backend, FakePageHost> {
         val vm = viewModel(b)
         compose.setContent {
             back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
@@ -181,6 +192,8 @@ class PhoneSearchScreenTest {
                     PhoneSearchDestination(
                         PhoneSearchRoute(7), PaddingValues(), onClose = { closed++ },
                         viewModel = vm, host = host, copy = { b.copied += it },
+                        openInBrowser = { b.opened += it },
+                        sharedUrl = shared.value, onSharedUrlHandled = { shared.value = null },
                     )
                 }
             }
@@ -402,6 +415,46 @@ class PhoneSearchScreenTest {
         compose.waitForIdle()
         compose.onNodeWithText("Esta página é de outro produto").assertIsDisplayed()
         compose.onNodeWithText("Adicionar esta oferta?").assertDoesNotExist()
+        compose.onNodeWithText("Worten · 1 de 3").assertIsDisplayed()
+    }
+
+    /** Before any page of the store loads, «Abrir no Chrome» opens the store's search. */
+    @Test
+    fun openInChromeOpensTheStoresSearchAtFirst() {
+        val (b, _) = show()
+        compose.onNodeWithText("Abrir no Chrome").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(worten), b.opened)
+    }
+
+    @Test
+    fun openInChromeOpensThePageOnScreen() {
+        val (b, host) = show()
+        page(host)
+        compose.onNodeWithText("Abrir no Chrome").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(productPage), b.opened)
+        assertEquals(emptyList(), b.sent)
+    }
+
+    /** A product link shared to the app while the search is open goes to this product. */
+    @Test
+    fun aSharedLinkOfTheCurrentStoreIsAddedAndTheNextStoreOpens() {
+        val shared = androidx.compose.runtime.mutableStateOf<String?>(productPage)
+        val (b, host) = show(shared = shared)
+        compose.waitUntil(5_000) { count("Oferta adicionada: Worten") > 0 }
+        assertEquals(listOf(productPage), b.shared)
+        assertEquals(null, shared.value)
+        compose.onNodeWithText("FNAC · 2 de 3").assertIsDisplayed()
+        assertEquals(listOf(worten, fnac), host.loads)
+        assertEquals(emptyList(), b.sent)
+    }
+
+    @Test
+    fun aRefusedSharedLinkSaysTheServersText() {
+        val b = Backend().apply { shareAnswer = Result.failure(ApiError.Http(422, "Esta página é de outro produto")) }
+        val (_, _) = show(b, shared = androidx.compose.runtime.mutableStateOf(productPage))
+        compose.waitUntil(5_000) { count("Esta página é de outro produto") > 0 }
         compose.onNodeWithText("Worten · 1 de 3").assertIsDisplayed()
     }
 

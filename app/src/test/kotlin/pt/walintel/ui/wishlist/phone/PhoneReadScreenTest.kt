@@ -85,6 +85,8 @@ class PhoneReadScreenTest {
 
         override fun historyIndex() = 0
 
+        override fun currentUrl(): String? = null
+
         @Composable
         override fun Page(onStarted: () -> Unit, onFinished: () -> Unit, modifier: Modifier) {
             started = onStarted

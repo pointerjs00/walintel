@@ -1,7 +1,9 @@
 package pt.walintel.ui.wishlist.phone
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +63,25 @@ internal fun rememberClipboardCopy(): (String) -> Unit {
     }
 }
 
+/** «Abrir no Chrome»: the phone's browser (Chrome or whichever the user chose); nothing if there is none. */
+@Composable
+internal fun rememberOpenInBrowser(): (String) -> Unit {
+    val context = LocalContext.current
+    return remember(context) {
+        { url ->
+            try {
+                context.startActivity(browserIntent(url))
+            } catch (e: ActivityNotFoundException) {
+                Log.w("WalIntel", "No browser to open the store's page", e)
+            }
+        }
+    }
+}
+
+/**
+ * [sharedUrl] is a product link shared to the app («Partilhar → WalIntel») while this screen is on
+ * top: it is added to this product, once, and [onSharedUrlHandled] clears it.
+ */
 @Composable
 fun PhoneSearchDestination(
     route: PhoneSearchRoute,
@@ -70,14 +92,23 @@ fun PhoneSearchDestination(
     ),
     host: PageHost = remember { WebViewPageHost() },
     copy: (String) -> Unit = rememberClipboardCopy(),
+    openInBrowser: (String) -> Unit = rememberOpenInBrowser(),
+    sharedUrl: String? = null,
+    onSharedUrlHandled: () -> Unit = {},
 ) {
     val check by viewModel.check.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
+    val currentOnSharedUrlHandled by rememberUpdatedState(onSharedUrlHandled)
+    LaunchedEffect(sharedUrl) {
+        val url = sharedUrl ?: return@LaunchedEffect
+        viewModel.addShared(url)
+        currentOnSharedUrlHandled()
+    }
     if (check != ServerCheck.Passed) {
         ServerCheckScreen(stringResource(R.string.phone_search_title), check, viewModel::retryCheck, contentPadding, onClose)
     } else {
-        PhoneSearchScreen(state, query, host, copy, viewModel, contentPadding, onClose)
+        PhoneSearchScreen(state, query, host, copy, openInBrowser, viewModel, contentPadding, onClose)
     }
 }
 
@@ -98,6 +129,7 @@ private fun PhoneSearchScreen(
     query: String?,
     host: PageHost,
     copy: (String) -> Unit,
+    openInBrowser: (String) -> Unit,
     viewModel: PhoneSearchViewModel,
     contentPadding: PaddingValues,
     onClose: () -> Unit,
@@ -170,6 +202,19 @@ private fun PhoneSearchScreen(
     // The server's refusal, once per answer, in the words of «Atualizar preços» (its own text for a refusal).
     val notice = state?.error?.let { serverErrorText(it) } ?: state?.message
     LaunchedEffect(notice) { notice?.let { snackbar.showSnackbar(it) } }
+    // A link shared to the app: «Oferta adicionada: Worten», or why it was not added.
+    // Numbered, so the same message twice is shown twice; a newer one replaces the one on screen.
+    var shared by remember { mutableStateOf<Pair<Int, ShareNotice>?>(null) }
+    LaunchedEffect(viewModel) {
+        var count = 0
+        viewModel.notices.collect { shared = ++count to it }
+    }
+    val sharedText = when (val s = shared?.second) {
+        is ShareNotice.Added -> stringResource(R.string.phone_search_share_added, s.store)
+        is ShareNotice.Failed -> serverErrorText(s.error)
+        null -> null
+    }
+    LaunchedEffect(shared) { sharedText?.let { snackbar.showSnackbar(it) } }
 
     Box(Modifier.fillMaxSize().padding(contentPadding)) {
         Column(Modifier.fillMaxSize()) {
@@ -186,10 +231,19 @@ private fun PhoneSearchScreen(
                         Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            stringResource(R.string.phone_search_progress, state.store.orEmpty(), index + 1, state.total),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stringResource(R.string.phone_search_progress, state.store.orEmpty(), index + 1, state.total),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            // When the store's verification does not draw here: the same page in the
+                            // phone's browser (or the store's search, before any of its pages shows).
+                            TextButton(onClick = {
+                                val url = host.currentUrl()?.takeIf { onPage == index } ?: searchUrl
+                                url?.let(openInBrowser)
+                            }) { Text(stringResource(R.string.phone_search_open_browser)) }
+                        }
                         Text(stringResource(R.string.phone_search_hint), style = MaterialTheme.typography.bodyMedium)
                         if (requested == index && query != null) {
                             Text(

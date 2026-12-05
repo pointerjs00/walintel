@@ -861,6 +861,8 @@
     <string name="phone_search_hint">Toca no produto certo. Quando abrir, eu leio o preço.</string>
     <string name="phone_search_copied">Pesquisa copiada: %s</string>
     <string name="phone_search_next">Seguinte</string>
+    <string name="phone_search_open_browser">Abrir no Chrome</string>
+    <string name="phone_search_share_added">Oferta adicionada: %s</string>
     <string name="phone_search_card_title">Adicionar esta oferta?</string>
     <string name="phone_search_card_line">%1$s · %2$s</string>
     <string name="phone_search_add">Adicionar</string>

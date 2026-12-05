@@ -123,7 +123,8 @@ private val MonthSaver = Saver<YearMonth?, String>(save = { it?.toString() }, re
  * the bar keeps showing Wishlist on both. [incomingLink] (a link shared to the app, the server's
  * pairing link, or a wishlist notification's tap) is acted on once, over whatever is open:
  * [onIncomingLinkHandled] must clear it. A shared link opens the Wishlist tab with the add sheet
- * on it; a pairing link opens the server settings filled in; a notification opens its product
+ * on it, except while «Procurar noutras lojas» ([phoneSearch]) is on top: then that screen adds it
+ * to the product it searches for; a pairing link opens the server settings filled in; a notification opens its product
  * (or the server settings, or «Atualizar preços»). «Atualizar preços» ([phoneRead], [PhoneReadRoute]) is pushed over
  * whatever is open, without the bar (the store's page needs the room), and «Fechar» pops it.
  *
@@ -174,8 +175,16 @@ fun WalIntelRoot(
         },
     phoneRead: @Composable (route: PhoneReadRoute, contentPadding: PaddingValues, onClose: () -> Unit) -> Unit =
         { route, padding, onClose -> PhoneReadDestination(route, padding, onClose) },
-    phoneSearch: @Composable (route: PhoneSearchRoute, contentPadding: PaddingValues, onClose: () -> Unit) -> Unit =
-        { route, padding, onClose -> PhoneSearchDestination(route, padding, onClose) },
+    phoneSearch: @Composable (
+        route: PhoneSearchRoute,
+        contentPadding: PaddingValues,
+        onClose: () -> Unit,
+        sharedUrl: String?,
+        onSharedUrlHandled: () -> Unit,
+    ) -> Unit =
+        { route, padding, onClose, sharedUrl, onSharedUrlHandled ->
+            PhoneSearchDestination(route, padding, onClose, sharedUrl = sharedUrl, onSharedUrlHandled = onSharedUrlHandled)
+        },
     settingsScreens: SettingsScreens = HiltSettingsScreens,
     recap: @Composable (route: RecapRoute, contentPadding: PaddingValues, navigation: RecapNavigation) -> Unit =
         { route, padding, navigation -> RecapDestination(route, padding, navigation) },
@@ -195,6 +204,10 @@ fun WalIntelRoot(
         val currentOnRecapOpened by rememberUpdatedState(onRecapOpened)
         // A shared link waiting for the Wishlist tab to offer it to the add sheet.
         var pendingAdd by rememberSaveable { mutableStateOf<String?>(null) }
+        // A shared link waiting for «Procurar noutras lojas» (on top when it came) to add it to its product.
+        var searchShare by rememberSaveable { mutableStateOf<String?>(null) }
+        val top = backStack.lastOrNull()
+        LaunchedEffect(top) { if (top !is PhoneSearchRoute) searchShare = null }
         val currentOnLinkHandled by rememberUpdatedState(onIncomingLinkHandled)
         val snackbar = remember { SnackbarHostState() }
         val invalidLinkText = stringResource(R.string.wishlist_link_invalid)
@@ -202,7 +215,10 @@ fun WalIntelRoot(
         LaunchedEffect(incomingLink) {
             when (incomingLink) {
                 null -> return@LaunchedEffect
-                is IncomingLink.SharedUrl -> {
+                // While «Procurar noutras lojas» is on top, the link is for the product being searched.
+                is IncomingLink.SharedUrl -> if (backStack.lastOrNull() is PhoneSearchRoute) {
+                    searchShare = incomingLink.url
+                } else {
                     pendingAdd = incomingLink.url
                     backStack.selectTab(WishlistRoute)
                 }
@@ -390,7 +406,10 @@ fun WalIntelRoot(
                                 phoneRead(route, contentPadding) { backStack.removeLastOrNull() }
                             }
                             entry<PhoneSearchRoute> { route ->
-                                phoneSearch(route, contentPadding) { backStack.removeLastOrNull() }
+                                phoneSearch(
+                                    route, contentPadding, { backStack.removeLastOrNull() },
+                                    searchShare.takeIf { backStack.lastOrNull() == route },
+                                ) { searchShare = null }
                             }
                             entry<SettingsRoute> {
                                 settingsScreens.settings(contentPadding, { backStack.removeLastOrNull() }) { backStack.add(it) }

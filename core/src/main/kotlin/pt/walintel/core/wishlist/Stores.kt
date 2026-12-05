@@ -44,9 +44,19 @@ fun canonicalOfferUrl(url: String): String {
     return "https://$host$port$path" + if (query.isNotEmpty()) "?$query" else ""
 }
 
-private val CHALLENGE_MARKERS = listOf("just a moment", "cf-chl", "captcha-delivery", "access denied", "datadome")
+private val CHALLENGE_TITLES = listOf("just a moment", "attention required", "access denied", "verificação")
+private val TITLE_REGEX = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val CAPTCHA_IFRAME_REGEX =
+    Regex("""<iframe[^>]*\ssrc\s*=\s*[\"'][^\"']*captcha-delivery\.com""", RegexOption.IGNORE_CASE)
 
+/**
+ * Strong signals only: a challenge title, a captcha iframe or Cloudflare's `cf-chl`. The bare anti-bot tag
+ * (`js.datadome.co`) is on every page of some stores, so it is not a signal. Callers must try the price
+ * first: a page with a readable price is never a challenge.
+ */
 fun isChallengePage(html: String): Boolean {
-    val lower = html.lowercase()
-    return CHALLENGE_MARKERS.any { lower.contains(it) }
+    val title = TITLE_REGEX.find(html)?.groupValues?.get(1)?.lowercase().orEmpty()
+    if (CHALLENGE_TITLES.any { title.contains(it) }) return true
+    if (CAPTCHA_IFRAME_REGEX.containsMatchIn(html)) return true
+    return html.contains("cf-chl", ignoreCase = true)
 }

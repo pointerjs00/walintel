@@ -41,6 +41,8 @@ class PhoneSearchViewModelTest {
         var checks = 0
         var target: PhoneSearchTarget? =
             PhoneSearchTarget(7, "Teclado Exemplo K1", "Teclado Exemplo K1", listOf("Worten", "FNAC"))
+        val shared = mutableListOf<Pair<Long, String>>()
+        var shareAnswer: Result<OfferDto>? = null
     }
 
     private fun dto() = OfferDto(
@@ -53,6 +55,7 @@ class PhoneSearchViewModelTest {
             productId = 7,
             target = { id -> b.asked += id; b.target },
             send = { id, request -> b.sent += id to request; Result.success(dto()) },
+            addOffer = { id, link -> b.shared += id to link; b.shareAnswer ?: Result.success(dto()) },
             // The page is parsed right away here (in the app it goes to Dispatchers.Default).
             read = { html, url -> PhonePageReader.read(html, url) },
             checkServer = { b.checks++; b.check },
@@ -175,5 +178,61 @@ class PhoneSearchViewModelTest {
         assertEquals("FNAC", again.store)
         assertEquals(1, b.asked.size)
         assertEquals(1, b.checks)
+    }
+
+    /** «Partilhar → WalIntel» while the search is open: the link goes to this product. */
+    @Test
+    fun aSharedLinkOfTheCurrentStoreIsAddedToTheProductAndTheNextStoreOpens() = runBlocking {
+        val b = Backend()
+        val vm = viewModel(b)
+        idle()
+        vm.addShared(url)
+        idle()
+        assertEquals(listOf(7L to url), b.shared)
+        assertEquals("FNAC", vm.state.value!!.store)
+        assertEquals(1, vm.state.value!!.added)
+        assertEquals(ShareNotice.Added("Worten"), vm.notices.first())
+        assertEquals(emptyList(), b.sent)
+    }
+
+    @Test
+    fun aSharedLinkOfAnotherStoreIsAddedButTheStoreStays() = runBlocking {
+        val b = Backend().apply { shareAnswer = Result.success(dto().copy(url = "https://www.fnac.pt/a1/teclado", store = "FNAC")) }
+        val vm = viewModel(b)
+        idle()
+        vm.addShared("https://www.fnac.pt/a1/teclado")
+        idle()
+        assertEquals(listOf(7L to "https://www.fnac.pt/a1/teclado"), b.shared)
+        assertEquals("Worten", vm.state.value!!.store)
+        assertEquals(0, vm.state.value!!.added)
+        assertEquals(ShareNotice.Added("FNAC"), vm.notices.first())
+    }
+
+    /** The store app's short link: the server follows it and names the store; that name decides. */
+    @Test
+    fun aSharedShortLinkTheServerNamesAsTheCurrentStoreCountsAndMovesOn() = runBlocking {
+        val short = "https://curto-exemplo.pt/aB3xY"
+        val b = Backend().apply { shareAnswer = Result.success(dto()) }
+        val vm = viewModel(b)
+        idle()
+        vm.addShared(short)
+        idle()
+        assertEquals(listOf(7L to short), b.shared)
+        assertEquals("FNAC", vm.state.value!!.store)
+        assertEquals(1, vm.state.value!!.added)
+        assertEquals(ShareNotice.Added("Worten"), vm.notices.first())
+    }
+
+    @Test
+    fun aRefusedSharedLinkSaysWhyAndTheStoreStays() = runBlocking {
+        val refusal = ApiError.Http(409, "Esta oferta já existe")
+        val b = Backend().apply { shareAnswer = Result.failure(refusal) }
+        val vm = viewModel(b)
+        idle()
+        vm.addShared(url)
+        idle()
+        assertEquals("Worten", vm.state.value!!.store)
+        assertEquals(0, vm.state.value!!.added)
+        assertEquals(ShareNotice.Failed(refusal), vm.notices.first())
     }
 }

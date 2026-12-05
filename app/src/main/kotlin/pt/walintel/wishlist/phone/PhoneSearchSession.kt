@@ -134,6 +134,27 @@ class PhoneSearchSession(
         advance(addedNow = 0)
     }
 
+    /**
+     * A link shared to the app («Partilhar → WalIntel») was added to the product; [store] is the
+     * offer's store as the server names it (after following the store app's short and redirect
+     * links). An offer of the current store counts, and the next store opens. While the card's own
+     * request goes, the store is counted now and marked done: its answer, whatever it is, only moves
+     * on. An offer of another store changes nothing here.
+     */
+    fun addedByShare(store: String) {
+        val s = _state.value
+        if (s.phase == SearchPhase.DONE || store != s.store || sharedWhileSending == s.index) return
+        if (s.phase == SearchPhase.SENDING) {
+            sharedWhileSending = s.index
+            _state.update { it.copy(added = it.added + 1) }
+        } else {
+            advance(addedNow = 1)
+        }
+    }
+
+    /** The store whose offer came by a share while the card's request was going (see [addedByShare]). */
+    private var sharedWhileSending: Int? = null
+
     fun onPause() {
         paused = true
     }
@@ -157,6 +178,12 @@ class PhoneSearchSession(
         // The answer is about the store it was sent from; it is still the current one (next() is
         // ignored while sending), but keep the check so a late answer can never move another store.
         val current = _state.value.index == from
+        // The store's offer came by a share meanwhile, already counted: done, whatever the answer.
+        if (sharedWhileSending == from) {
+            sharedWhileSending = null
+            if (current) advance(addedNow = 0) else pending = null
+            return
+        }
         when {
             error == null -> {
                 pending = null

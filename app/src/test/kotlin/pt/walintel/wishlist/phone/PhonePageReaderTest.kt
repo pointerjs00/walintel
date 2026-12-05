@@ -24,8 +24,24 @@ class PhonePageReaderTest {
     }
 
     @Test
-    fun challengePageIsReportedFirst() {
-        val html = "<html><title>Just a moment...</title>" + page("34.99") + "</html>"
+    fun challengeWithoutPriceIsChallenge() {
+        val html = "<html><head><title>Just a moment...</title></head><body>Loja</body></html>"
+        assertEquals(PageRead.Challenge, PhonePageReader.read(html, url))
+    }
+
+    private val antiBot = """<script src="https://js.datadome.co/tags.js"></script>
+        <iframe src="https://geo.captcha-delivery.com/captcha/?x=1"></iframe>"""
+
+    @Test
+    fun priceWinsOverAntiBotMarkers() {
+        val html = page("34.99").replace("</head>", "$antiBot</head>")
+        val read = assertIs<PageRead.Read>(PhonePageReader.read(html, url))
+        assertEquals(3499L, read.request.priceCents)
+    }
+
+    @Test
+    fun antiBotIframeWithoutPriceIsChallenge() {
+        val html = "<html><head></head><body>$antiBot</body></html>"
         assertEquals(PageRead.Challenge, PhonePageReader.read(html, url))
     }
 

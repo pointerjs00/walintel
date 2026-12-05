@@ -501,4 +501,95 @@ class PhoneSearchSessionTest {
         reading.join()
         assertNull(s.state.value.candidate)
     }
+
+    /** A link of the current store shared to the app and added: counted, and the next store opens. */
+    @Test
+    fun aSharedLinkOfTheCurrentStoreCountsAndMovesOn() {
+        val (s, _) = session("Worten", "FNAC")
+        s.addedByShare("Worten")
+        assertEquals("FNAC", s.state.value.store)
+        assertEquals(1, s.state.value.added)
+        assertEquals(SearchPhase.BROWSING, s.state.value.phase)
+    }
+
+    @Test
+    fun aSharedLinkOfAnotherStoreLeavesTheCurrentOne() {
+        val (s, _) = session("Worten", "FNAC")
+        s.addedByShare("FNAC")
+        assertEquals("Worten", s.state.value.store)
+        assertEquals(0, s.state.value.added)
+    }
+
+    @Test
+    fun aSharedLinkOnTheLastStoreEndsTheSearchAndNothingMovesAfterIt() {
+        val (s, _) = session("Worten")
+        s.addedByShare("Worten")
+        assertEquals(SearchPhase.DONE, s.state.value.phase)
+        assertEquals(1, s.state.value.added)
+        s.addedByShare("Worten")
+        assertEquals(1, s.state.value.added)
+    }
+
+    /**
+     * A share of the current store while the card's own request goes: counted at once, and the
+     * request's answer only moves on (not counted twice), whether it is an offer or a refusal.
+     */
+    @Test
+    fun aSharedLinkWhileSendingCountsOnceWhenTheCardIsAdded() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val s = PhoneSearchSession(target("Worten", "FNAC"), read = { h, u -> PhonePageReader.read(h, u) }) {
+            gate.await()
+            Result.success(dto())
+        }
+        s.onSnapshot(0, k1, url1)
+        val sending = launch { s.add() }
+        runCurrent()
+        s.addedByShare("Worten")
+        assertEquals("Worten", s.state.value.store)
+        assertEquals(SearchPhase.SENDING, s.state.value.phase)
+        assertEquals(1, s.state.value.added)
+        s.addedByShare("Worten")
+        assertEquals(1, s.state.value.added)
+        gate.complete(Unit)
+        sending.join()
+        assertEquals("FNAC", s.state.value.store)
+        assertEquals(1, s.state.value.added)
+    }
+
+    @Test
+    fun aSharedLinkWhileSendingMovesOnEvenIfTheCardIsRefused() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val s = PhoneSearchSession(target("Worten", "FNAC"), read = { h, u -> PhonePageReader.read(h, u) }) {
+            gate.await()
+            http(409, "Esta oferta já existe")
+        }
+        s.onSnapshot(0, k1, url1)
+        val sending = launch { s.add() }
+        runCurrent()
+        s.addedByShare("Worten")
+        gate.complete(Unit)
+        sending.join()
+        assertEquals("FNAC", s.state.value.store)
+        assertEquals(SearchPhase.BROWSING, s.state.value.phase)
+        assertEquals(1, s.state.value.added)
+        assertNull(s.state.value.message)
+    }
+
+    @Test
+    fun aSharedLinkOfAnotherStoreWhileSendingChangesNothing() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val s = PhoneSearchSession(target("Worten", "FNAC"), read = { h, u -> PhonePageReader.read(h, u) }) {
+            gate.await()
+            Result.success(dto())
+        }
+        s.onSnapshot(0, k1, url1)
+        val sending = launch { s.add() }
+        runCurrent()
+        s.addedByShare("FNAC")
+        assertEquals(0, s.state.value.added)
+        gate.complete(Unit)
+        sending.join()
+        assertEquals("FNAC", s.state.value.store)
+        assertEquals(1, s.state.value.added)
+    }
 }

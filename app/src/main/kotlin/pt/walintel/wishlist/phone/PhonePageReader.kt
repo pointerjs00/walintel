@@ -17,14 +17,14 @@ sealed interface PageRead {
 }
 
 object PhonePageReader {
-    /** Challenge first; an out-of-stock page with a price is a [PageRead.Read] (`available = false`). */
+    /** Price first: a page with a readable price is never a challenge; out of stock is a [PageRead.Read]. */
     fun read(html: String, url: String): PageRead {
-        if (isChallengePage(html)) return PageRead.Challenge
         val request = try {
             extractProduct(html, url).toPhoneReadRequest(url)
         } catch (e: Exception) {
             null
         }
-        return request?.let { PageRead.Read(it) } ?: PageRead.NoPrice
+        if (request != null) return PageRead.Read(request)
+        return if (isChallengePage(html)) PageRead.Challenge else PageRead.NoPrice
     }
 }

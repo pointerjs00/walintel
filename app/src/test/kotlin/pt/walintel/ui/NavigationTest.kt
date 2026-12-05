@@ -535,7 +535,7 @@ class NavigationTest {
                 home = staticHome(),
                 wishlist = staticWishlist(SampleWishlist),
                 wishlistProduct = staticWishlistProduct(sampleProduct().copy(searchStores = listOf("FNAC"))),
-                phoneSearch = { route, _, onClose ->
+                phoneSearch = { route, _, onClose, _, _ ->
                     androidx.compose.material3.TextButton(onClick = onClose) {
                         androidx.compose.material3.Text("Pesquisa ${route.productId}")
                     }
@@ -594,6 +594,49 @@ class NavigationTest {
         assertEquals(listOf(HomeRoute, WishlistRoute), backStack.toList())
         assertEquals(1, handled)
         tab("Wishlist").assertIsSelected()
+    }
+
+    /** «Partilhar → WalIntel» while «Procurar noutras lojas» is on top: the link goes to that screen. */
+    @Test
+    fun aSharedLinkWhileSearchingGoesToTheSearchNotToTheAddSheet() {
+        lateinit var backStack: NavBackStack<NavKey>
+        var handled = 0
+        val received = mutableListOf<Pair<Long, String>>()
+        val link = mutableStateOf<IncomingLink?>(IncomingLink.SharedUrl("https://www.worten.pt/p/teclado-exemplo-k1"))
+        compose.setContent {
+            backStack = rememberNavBackStack(HomeRoute, WishlistRoute, WishlistProductRoute(7), PhoneSearchRoute(7))
+            WalIntelRoot(
+                backStack = backStack,
+                home = staticHome(),
+                wishlist = staticWishlist(SampleWishlist),
+                wishlistProduct = staticWishlistProduct(),
+                phoneSearch = { route, _, _, sharedUrl, onSharedUrlHandled ->
+                    androidx.compose.runtime.LaunchedEffect(sharedUrl) {
+                        if (sharedUrl != null) {
+                            received += route.productId to sharedUrl
+                            onSharedUrlHandled()
+                        }
+                    }
+                    Text("Pesquisa ${route.productId}")
+                },
+                settingsScreens = staticSettingsScreens(),
+                incomingLink = link.value,
+                onIncomingLinkHandled = { handled++; link.value = null },
+            )
+        }
+        compose.waitForIdle()
+        assertEquals(listOf(7L to "https://www.worten.pt/p/teclado-exemplo-k1"), received)
+        assertEquals(1, handled)
+        assertEquals(listOf(HomeRoute, WishlistRoute, WishlistProductRoute(7), PhoneSearchRoute(7)), backStack.toList())
+        compose.onNodeWithText("Adicionar produto").assertDoesNotExist()
+        compose.onNodeWithText("Pesquisa 7").assertIsDisplayed()
+
+        // The search closed: a link shared afterwards opens the add sheet as before.
+        compose.runOnIdle { backStack.removeLastOrNull() }
+        link.value = IncomingLink.SharedUrl("https://loja-exemplo.pt/p/1")
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Adicionar produto")).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(listOf(HomeRoute, WishlistRoute), backStack.toList())
+        assertEquals(1, received.size)
     }
 
     @Test

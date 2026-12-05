@@ -93,7 +93,8 @@ abre-a no telemóvel.
 As ofertas de lojas que bloqueiam o servidor, como a Worten (que agora também o bloqueia), a FNAC e
 a Darty, mostram na app um botão **Atualizar**. A página abre dentro da app, o preço é lido no
 telemóvel e enviado ao servidor. Para encontrar o produto nessas lojas, usa **Procurar no telemóvel**
-na página do produto.
+na página do produto. Se a verificação da loja não aparecer dentro da app, usa **Abrir no Chrome** e
+depois partilha o link do produto com o WalIntel enquanto **Procurar noutras lojas** estiver aberto.
 
 Uma vez por semana o servidor volta a tentar ler essas ofertas sozinho; se conseguir, deixam de
 precisar do telemóvel.

@@ -1,7 +1,9 @@
 package pt.walintel.ui.wishlist.phone
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.graphics.Bitmap
+import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.Composable
@@ -9,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -42,6 +45,9 @@ interface PageHost {
      */
     fun historyIndex(): Int
 
+    /** The address of the page on screen, or null while there is none («Abrir no Chrome»). */
+    fun currentUrl(): String?
+
     /** Draws the page; [onStarted] and [onFinished] follow each page load of the main frame. */
     @Composable
     fun Page(onStarted: () -> Unit, onFinished: () -> Unit, modifier: Modifier)
@@ -58,9 +64,30 @@ internal fun decodeJsResult(raw: String?): String? {
 }
 
 /**
+ * The settings of the store's [WebView]: JavaScript and DOM storage (the stores' pages need them),
+ * and third-party cookies accepted, as Chrome does, so a store's verification served from another
+ * site (DataDome, Cloudflare) can draw and be solved. The User-Agent and the rest stay the system's.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+internal fun configureStoreWebView(
+    view: WebView,
+    // The system's `CookieManager`; a recording stand-in in the tests (Robolectric's does not keep it).
+    acceptThirdPartyCookies: (WebView, Boolean) -> Unit = { v, accept ->
+        CookieManager.getInstance().setAcceptThirdPartyCookies(v, accept)
+    },
+) {
+    view.settings.javaScriptEnabled = true
+    view.settings.domStorageEnabled = true
+    acceptThirdPartyCookies(view, true)
+}
+
+/** «Abrir no Chrome»: [url] in the phone's browser. */
+internal fun browserIntent(url: String): Intent = Intent(Intent.ACTION_VIEW, url.toUri())
+
+/**
  * A plain, visible [WebView]. Nothing is disguised: the User-Agent and the other settings stay the
- * system's, apart from JavaScript and DOM storage (the stores' pages need them); cookies are kept
- * by the default `CookieManager`. A page waits for the view if it is asked for before the view exists.
+ * system's, apart from [configureStoreWebView]; cookies are kept by the default `CookieManager`. A
+ * page waits for the view if it is asked for before the view exists.
  */
 class WebViewPageHost : PageHost {
     private var view: WebView? = null
@@ -97,7 +124,8 @@ class WebViewPageHost : PageHost {
 
     override fun historyIndex(): Int = view?.copyBackForwardList()?.currentIndex ?: -1
 
-    @SuppressLint("SetJavaScriptEnabled")
+    override fun currentUrl(): String? = view?.url
+
     @Composable
     override fun Page(onStarted: () -> Unit, onFinished: () -> Unit, modifier: Modifier) {
         val started by rememberUpdatedState(onStarted)
@@ -105,8 +133,7 @@ class WebViewPageHost : PageHost {
         AndroidView(
             factory = { context ->
                 WebView(context).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
+                    configureStoreWebView(this)
                     webViewClient = object : WebViewClient() {
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) = started()
                         override fun onPageFinished(view: WebView?, url: String?) = finished()

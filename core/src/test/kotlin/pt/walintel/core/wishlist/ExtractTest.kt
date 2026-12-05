@@ -216,4 +216,25 @@ class ExtractTest {
         assertTrue(isChallengePage("<html><title>Just a moment...</title></html>"))
         assertTrue(!isChallengePage(page("pcdiga-mxkeys-s-graphite.html")))
     }
+
+    @Test
+    fun antiBotTagAloneIsNotAChallenge() {
+        val html = """<html><head><title>Teclado K1 | Loja</title>
+            <script src="https://js.datadome.co/tags.js"></script></head><body>Produto</body></html>"""
+        assertTrue(!isChallengePage(html))
+    }
+
+    @Test
+    fun challengeTitlesAndMarkersAreDetected() {
+        assertTrue(isChallengePage("<html><head><title>Access Denied</title></head></html>"))
+        assertTrue(isChallengePage("<html><head><title>Attention Required! | Cloudflare</title></head></html>"))
+        assertTrue(isChallengePage("<html><head><title>Verificação da loja</title></head></html>"))
+        assertTrue(isChallengePage("""<html><body><iframe src="https://geo.captcha-delivery.com/captcha/?x=1"></iframe></body></html>"""))
+        assertTrue(isChallengePage("""<html><body><form id="challenge-form" action="/?__cf_chl_f_tk=1"></form> cf-chl</body></html>"""))
+    }
+
+    @Test
+    fun accessDeniedOnlyInBodyIsNotAChallenge() {
+        assertTrue(!isChallengePage("<html><head><title>Teclado K1</title></head><body>Access denied to reviews</body></html>"))
+    }
 }
