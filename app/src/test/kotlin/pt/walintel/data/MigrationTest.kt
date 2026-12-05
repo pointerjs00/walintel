@@ -168,7 +168,7 @@ class MigrationTest {
         assertTrue(db.dismissedTipDao().observeAll().first().isEmpty())
         db.openHelper.readableDatabase.query("PRAGMA user_version").use { c ->
             assertTrue(c.moveToFirst())
-            assertEquals(3, c.getInt(0))
+            assertEquals(4, c.getInt(0))
         }
     }
 
@@ -248,6 +248,59 @@ class MigrationTest {
         assertEquals("tip-1", db.dismissedTipDao().observeAll().first().single().key)
         assertTrue(db.personDao().getAll().isEmpty())
         assertTrue(db.personRuleDao().getAll().isEmpty())
+    }
+
+    /**
+     * The installed 0.5.x app has real data in version 3: the update keeps it all and only adds the
+     * four empty wishlist tables (the purchase link's foreign key to movements included).
+     */
+    @Test
+    fun migrates3To4KeepsEverythingAndAddsTheWishlistTables() = runTest {
+        val day = LocalDate.of(2026, 10, 15).toEpochDay()
+        helper.createDatabase(3).apply {
+            execSQL(
+                "INSERT INTO categories (id, name, icon, colorIndex, type, sortOrder, isBetting, archived, `key`) " +
+                    "VALUES (1, 'Supermercado', 'cart', 2, 'EXPENSE', 0, 0, 0, NULL)",
+            )
+            execSQL("INSERT INTO people (id, name) VALUES (1, 'Mãe')")
+            execSQL(
+                "INSERT INTO imports (id, fileName, importedAt, read, added, duplicates, invalid, fromDate, toDate, account) " +
+                    "VALUES (3, 'extrato.xlsx', 1700000001000, 2, 2, 0, 0, $day, ${day + 1}, 'CHECKING')",
+            )
+            insertTx(id = 10, day = day, description = "COMPRA LOJA FICTICIA", amount = -1250, categoryId = 1, manual = true)
+            insertTx(id = 11, day = day + 1, description = "COMPRA TECLADO EXEMPLO", amount = -4990, categoryId = null, manual = false)
+            execSQL("INSERT INTO budgets (categoryId, limitCents) VALUES (1, 30000)")
+            close()
+        }
+
+        // Validates the migrated schema against the exported 4.json.
+        helper.runMigrationsAndValidate(4).apply {
+            for (table in listOf("wish_lists", "wish_products", "wish_offers", "wish_purchase_links")) {
+                prepare("SELECT COUNT(*) FROM $table").use { st ->
+                    assertTrue(st.step())
+                    assertEquals(0L, st.getLong(0), table)
+                }
+            }
+            prepare("PRAGMA foreign_key_check").use { st -> assertFalse(st.step(), "foreign key violations") }
+            close()
+        }
+
+        val db = WalIntelDatabase.open(context, DB).also { room = it }
+        assertEquals(listOf("Supermercado"), db.categoryDao().observeAll(includeArchived = true).first().map { it.name })
+        assertEquals(listOf("Mãe"), db.personDao().getAll().map { it.name })
+        assertEquals("extrato.xlsx", db.importDao().observeAll().first().single().fileName)
+        val txs = db.transactionDao().between(LocalDate.ofEpochDay(day), LocalDate.ofEpochDay(day + 1))
+        assertEquals(listOf(10L, 11L), txs.map { it.id })
+        assertEquals(listOf(-1250L, -4990L), txs.map { it.amountCents })
+        assertEquals(listOf(true, false), txs.map { it.categoryManual })
+        assertEquals(30_000L, db.budgetDao().observeAll().first().single().limitCents)
+
+        // The new tables work: a link goes with its movement.
+        val dao = db.wishlistDao()
+        dao.upsertPurchaseLink(pt.walintel.data.db.PurchaseLinkEntity(productId = 5, transactionId = 11))
+        assertEquals(listOf(5L), dao.observePurchaseLinks().first().map { it.productId })
+        db.openHelper.writableDatabase.execSQL("DELETE FROM transactions WHERE id = 11")
+        assertTrue(dao.observePurchaseLinks().first().isEmpty())
     }
 
     private fun SQLiteConnection.insertTx(

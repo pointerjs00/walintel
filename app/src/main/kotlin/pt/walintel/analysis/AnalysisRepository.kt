@@ -249,6 +249,22 @@ class AnalysisRepository internal constructor(
         .flowOn(computeDispatcher)
         .distinctUntilChanged()
 
+    /** What the wishlist's saving tip needs (see [SavingContext]); null without movements. Failures come as a failed [Result]. */
+    fun observeSavingContext(): Flow<Result<SavingContext?>> = inputs
+        .conflate()
+        .map { result ->
+            result.mapCatching { inputs ->
+                val categories = inputs.categories.associateBy { it.id }
+                savingContext(
+                    inputs.transactions.toMovements(categories),
+                    inputs.transactions.map { it.toMovement(categories) },
+                    categories,
+                )
+            }.onFailure { if (result.isSuccess) onError(it) }
+        }
+        .flowOn(computeDispatcher)
+        .distinctUntilChanged()
+
     /** Month of the latest movement; null without movements. */
     fun observeLatestMonth(): Flow<YearMonth?> = latestMonth.distinctUntilChanged()
 }

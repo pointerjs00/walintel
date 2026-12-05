@@ -422,5 +422,6 @@ iguais.
   - a projeção do fim do mês aparece também em categorias sem orçamento (como no design);
   - «por classificar» no «Para rever» continua global (o filtro atual);
   - «Nesta loja» conta até ao mês do último movimento, não até ao mês do relógio.
-- Próximo passo: o utilizador experimentar o APK 0.5.0 (`dist/WalIntel-0.5.0.apk`) e decidir
-  se publica. Publicar = um commit único em main e uma release v0.5.0, só com autorização.
+- Publicada a 2026-12-05 com autorização do utilizador: commit único bb31307 em main e release
+  v0.5.0 com `WalIntel-0.5.0.apk` (12 455 913 bytes, certificado verificado).
+- Próximo passo (pela ordem combinada): brainstorming e plano da Wishlist; depois Investimentos.

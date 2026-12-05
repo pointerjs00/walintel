@@ -21,7 +21,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
 
       # verifyRoborazziDebug is left out on purpose: screenshots differ between operating systems.
-      - run: ./gradlew :core:test :app:testDebugUnitTest :app:lintDebug
+      - run: ./gradlew :core:test :server:test :app:testDebugUnitTest :app:lintDebug
 
       # The console only names a failing test; the reports keep its whole stack trace (with any
       # suppressed causes) and what every test printed.
@@ -34,4 +34,6 @@ jobs:
             app/build/test-results
             core/build/reports/tests
             core/build/test-results
+            server/build/reports/tests
+            server/build/test-results
           if-no-files-found: ignore

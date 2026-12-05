@@ -48,6 +48,7 @@ object SharedTitles {
     const val CATEGORIES = "categories"
     const val RULES = "rules"
     const val IMPORTS = "imports"
+    const val WISHLIST_SERVER = "wishlist-server"
 }
 
 @Composable
@@ -57,6 +58,7 @@ fun SettingsDestination(
     onOpenCategories: () -> Unit,
     onOpenRules: () -> Unit,
     onOpenImports: () -> Unit,
+    onOpenWishlistServer: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
     updates: UpdateViewModel = activityUpdateViewModel(),
 ) {
@@ -71,6 +73,7 @@ fun SettingsDestination(
         onOpenCategories = onOpenCategories,
         onOpenRules = onOpenRules,
         onOpenImports = onOpenImports,
+        onOpenWishlistServer = onOpenWishlistServer,
         onCheckUpdates = updates::checkNow,
         checkingUpdates = update.checking,
         tipActions = remember(viewModel) {
@@ -102,6 +105,7 @@ fun SettingsScreen(
     onOpenImports: () -> Unit,
     onCheckUpdates: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenWishlistServer: () -> Unit = {},
     checkingUpdates: Boolean = false,
     tipActions: TipSettingsActions = TipSettingsActions(),
     recapSwitch: @Composable () -> Unit = {},
@@ -164,6 +168,14 @@ fun SettingsScreen(
                     detail = pluralStringResource(R.plurals.settings_imports_detail, state.importCount, state.importCount),
                     sharedKey = SharedTitles.IMPORTS,
                     onClick = onOpenImports,
+                )
+                RowDivider()
+                SettingsRow(
+                    icon = "dns",
+                    title = stringResource(R.string.wishlist_server_title),
+                    detail = stringResource(R.string.settings_wishlist_server_detail),
+                    sharedKey = SharedTitles.WISHLIST_SERVER,
+                    onClick = onOpenWishlistServer,
                 )
             }
             Group(stringResource(R.string.settings_about), index = 5) {

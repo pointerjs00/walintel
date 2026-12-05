@@ -1,0 +1,14 @@
+# Lista branca: só entra o que o servidor precisa (nunca keystore.properties, docs, app...).
+*
+!gradlew
+!gradle
+!settings.gradle.kts
+!build.gradle.kts
+!gradle.properties
+!core
+!server
+**/build
+**/.gradle
+core/src/test
+server/src/test
+server/deploy

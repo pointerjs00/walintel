@@ -14,4 +14,14 @@ class RoutesTest {
         val json = Json.encodeToString(TransactionsRoute.serializer(), route)
         assertEquals(route, Json.decodeFromString(TransactionsRoute.serializer(), json))
     }
+
+    @Test
+    fun theWishlistRoutesRoundTrip() {
+        val list = WishlistListRoute(4)
+        assertEquals(list, Json.decodeFromString(WishlistListRoute.serializer(), Json.encodeToString(WishlistListRoute.serializer(), list)))
+        val product = WishlistProductRoute(9)
+        assertEquals(product, Json.decodeFromString(WishlistProductRoute.serializer(), Json.encodeToString(WishlistProductRoute.serializer(), product)))
+        val server = WishlistServerRoute("https://pi.exemplo.ts.net", "abc")
+        assertEquals(server, Json.decodeFromString(WishlistServerRoute.serializer(), Json.encodeToString(WishlistServerRoute.serializer(), server)))
+    }
 }

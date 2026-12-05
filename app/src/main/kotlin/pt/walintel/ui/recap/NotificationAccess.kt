@@ -39,16 +39,30 @@ internal class NotificationAccess(val hasPermission: Boolean, val allowed: Boole
  * settings open instead. [onAsked] is called whenever the dialog is asked for.
  */
 @Composable
-internal fun rememberRecapNotificationAccess(asked: Boolean, onAsked: () -> Unit, onAllowed: () -> Unit): NotificationAccess {
+internal fun rememberRecapNotificationAccess(asked: Boolean, onAsked: () -> Unit, onAllowed: () -> Unit): NotificationAccess =
+    rememberNotificationAccess(asked, onAsked, onAllowed, ::canNotifyRecap)
+
+/**
+ * The same as [rememberRecapNotificationAccess] for any of the app's notices: [canNotify] says
+ * whether they would show (permission, and neither the app nor their channel blocked).
+ */
+@Composable
+internal fun rememberNotificationAccess(
+    asked: Boolean,
+    onAsked: () -> Unit,
+    onAllowed: () -> Unit,
+    canNotify: (Context) -> Boolean,
+): NotificationAccess {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val currentOnAllowed by rememberUpdatedState(onAllowed)
+    val currentCanNotify by rememberUpdatedState(canNotify)
     var hasPermission by remember { mutableStateOf(hasNotificationPermission(context)) }
-    var allowed by remember { mutableStateOf(canNotifyRecap(context)) }
+    var allowed by remember { mutableStateOf(canNotify(context)) }
     var waitingForSettings by rememberSaveable { mutableStateOf(false) }
     fun refresh() {
         hasPermission = hasNotificationPermission(context)
-        allowed = canNotifyRecap(context)
+        allowed = currentCanNotify(context)
     }
 
     LifecycleResumeEffect(Unit) {

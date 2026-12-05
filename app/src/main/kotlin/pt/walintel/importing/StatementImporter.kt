@@ -1,6 +1,8 @@
 package pt.walintel.importing
 
+import android.util.Log
 import androidx.room.withTransaction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import pt.walintel.core.analysis.counterpartyKey
@@ -19,6 +21,7 @@ import pt.walintel.data.db.ImportEntity
 import pt.walintel.data.db.TransactionEntity
 import pt.walintel.data.db.WalIntelDatabase
 import pt.walintel.data.searchTextFor
+import pt.walintel.wishlist.PurchaseLinker
 import java.time.Clock
 import java.time.LocalDate
 import javax.inject.Inject
@@ -72,7 +75,7 @@ class StatementImporter @Inject constructor(
         val to = statement.rows.maxOf { it.bookingDate }
         seeder.awaitSeeded()
 
-        db.withTransaction {
+        val result = db.withTransaction {
             val specs = rules.specs()
             val dao = db.transactionDao()
             // Keys include the booking date, so the file's date range holds every possible
@@ -152,6 +155,19 @@ class StatementImporter @Inject constructor(
                 account = account,
                 ofSomeone = entities.count { it.personId != null && it.categoryId == null },
             )
+        }
+        linkPurchases()
+        result
+    }
+
+    /** New debits may be the purchase of a wishlist product; a failure here never fails the import. */
+    private suspend fun linkPurchases() {
+        try {
+            PurchaseLinker(db, clock).run()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("WalIntel", "Purchase linking failed", e)
         }
     }
 

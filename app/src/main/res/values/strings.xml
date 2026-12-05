@@ -6,6 +6,7 @@
     <string name="nav_home">Início</string>
     <string name="nav_transactions">Movimentos</string>
     <string name="nav_analysis">Análise</string>
+
     <string name="settings_title">Definições</string>
     <string name="action_back">Voltar</string>
     <string name="action_import">Importar</string>
@@ -716,4 +717,123 @@
     <string name="imports_detail">%1$s · %2$s · %3$s</string>
     <string name="imports_empty_title">Ainda não importaste nada</string>
     <string name="imports_empty_text">Os extratos que importares aparecem aqui.</string>
+    <string name="wishlist_channel">Wishlist</string>
+    <string name="wishlist_notice_drop">%1$s baixou para %2$s na %3$s</string>
+    <string name="wishlist_notice_target">%1$s está abaixo do teu preço-alvo: %2$s na %3$s</string>
+    <string name="wishlist_notice_stock">%1$s voltou a ter stock na %2$s</string>
+    <string name="wishlist_notice_store_failing">A leitura da %1$s está a falhar desde %2$s</string>
+    <string name="wishlist_notice_proposed">Encontrei %1$s na %2$s. Confirma se é o mesmo.</string>
+    <string name="wishlist_server_title">Servidor da wishlist</string>
+    <string name="settings_wishlist_server_detail">O endereço e o código do teu servidor</string>
+    <string name="wishlist_server_url">Endereço</string>
+    <string name="wishlist_server_token">Código</string>
+    <string name="wishlist_server_show_token">Mostrar código</string>
+    <string name="wishlist_server_hide_token">Esconder código</string>
+    <string name="wishlist_server_test">Testar ligação</string>
+    <string name="wishlist_server_connected">Ligado · servidor %1$s</string>
+    <string name="wishlist_server_unreachable">Sem ligação ao servidor</string>
+    <string name="wishlist_server_slow">O servidor está a demorar — tenta outra vez</string>
+    <string name="wishlist_notifications_off">Avisos desligados — ativar</string>
+    <string name="wishlist_link_invalid">Ligação inválida</string>
+    <string name="wishlist_server_wrong_code">Código errado</string>
+    <string name="wishlist_server_incompatible_server">Versão do servidor incompatível — atualiza o servidor</string>
+    <string name="wishlist_server_incompatible_app">Versão do servidor incompatível — atualiza a app</string>
+    <string name="wishlist_server_not_https">O endereço tem de começar por https://</string>
+    <string name="wishlist_server_stores">Lojas</string>
+    <string name="wishlist_server_store_health">%1$s · %2$d de %3$d leituras</string>
+    <string name="wishlist_server_failing_since">A falhar desde %1$s</string>
+    <string name="wishlist_server_disconnect">Desligar</string>
+
+    <!-- Wishlist tab -->
+    <string name="nav_wishlist">Wishlist</string>
+    <string name="wishlist_title">Wishlist</string>
+    <string name="wishlist_no_server_title">Configura o servidor da wishlist</string>
+    <string name="wishlist_no_server_text">A wishlist usa um servidor teu (por exemplo um Raspberry Pi) ligado pelo Tailscale. Abre a ligação que o servidor escreve nos registos, ou preenche o endereço e o código nas Definições.</string>
+    <string name="wishlist_open_server_settings">Definições do servidor</string>
+    <string name="wishlist_add">Adicionar</string>
+    <string name="wishlist_paste_link">Colar link</string>
+    <string name="wishlist_search_by_name">Pesquisar por nome</string>
+    <string name="wishlist_new_list">Nova lista</string>
+    <string name="wishlist_edit_list">Editar lista</string>
+    <string name="wishlist_list_name_empty">Dá um nome à lista.</string>
+    <string name="wishlist_rename_list">Renomear</string>
+    <string name="wishlist_list_options">Opções de %1$s</string>
+    <string name="wishlist_delete_list_title">Apagar %1$s?</string>
+    <plurals name="wishlist_delete_list_message">
+        <item quantity="one">A lista tem %1$d produto, que também será apagado.</item>
+        <item quantity="other">A lista tem %1$d produtos, que também serão apagados.</item>
+    </plurals>
+    <plurals name="wishlist_products_total">
+        <item quantity="one">%1$d produto · %2$s</item>
+        <item quantity="other">%1$d produtos · %2$s</item>
+    </plurals>
+    <plurals name="wishlist_products_only">
+        <item quantity="one">%1$d produto</item>
+        <item quantity="other">%1$d produtos</item>
+    </plurals>
+    <string name="wishlist_no_lists_title">Ainda não há listas</string>
+    <string name="wishlist_no_lists_text">Cria uma lista para começares a juntar produtos.</string>
+    <string name="wishlist_empty_list_title">Ainda não há produtos</string>
+    <string name="wishlist_empty_list_text">Toca em Adicionar para colar um link ou pesquisar por nome.</string>
+    <string name="wishlist_retry">Tentar outra vez</string>
+    <string name="wishlist_updated">Atualizado há %1$s</string>
+    <string name="wishlist_elapsed_now">menos de 1 min</string>
+    <string name="wishlist_elapsed_minutes">%1$d min</string>
+    <string name="wishlist_elapsed_hours">%1$d h</string>
+    <plurals name="wishlist_elapsed_days">
+        <item quantity="one">%1$d dia</item>
+        <item quantity="other">%1$d dias</item>
+    </plurals>
+    <string name="wishlist_price_dropped">Baixou de preço</string>
+    <string name="wishlist_no_price">Sem preço</string>
+    <string name="wishlist_status_bought">Comprado</string>
+    <string name="wishlist_status_gave_up">Desisti</string>
+    <string name="wishlist_sold_out">Esgotado</string>
+    <string name="wishlist_stores">Lojas</string>
+    <string name="wishlist_product_not_found">Este produto já não existe.</string>
+
+    <!-- Wishlist: adding a product -->
+    <string name="wishlist_add_title">Adicionar produto</string>
+    <string name="wishlist_link_label">Link do produto</string>
+    <string name="wishlist_use_copied">Usar o link copiado</string>
+    <string name="wishlist_search_label">Nome do produto</string>
+    <string name="wishlist_search_empty">Sem resultados</string>
+    <string name="wishlist_add_list">Lista</string>
+    <string name="wishlist_added">A procurar noutras lojas…</string>
+
+    <!-- Wishlist: a product's page -->
+    <string name="wishlist_discovering">A procurar noutras lojas…</string>
+    <string name="wishlist_shipping_unknown">portes ?</string>
+    <string name="wishlist_shipping_known">+ %1$s portes</string>
+    <string name="wishlist_ago">há %1$s</string>
+    <string name="wishlist_open_store">Abrir na loja</string>
+    <string name="wishlist_read_failing">Não consegui ler desde %1$s</string>
+    <string name="wishlist_read_failing_unknown">Não consegui ler</string>
+    <string name="wishlist_confirm_title">Confirma se é o mesmo</string>
+    <string name="wishlist_confirm_yes">É o mesmo</string>
+    <string name="wishlist_confirm_no">Não é</string>
+    <string name="wishlist_add_store">Adicionar outra loja</string>
+    <string name="wishlist_add_store_label">Link da loja</string>
+    <string name="wishlist_add_store_confirm">Adicionar</string>
+    <string name="wishlist_refresh_now">Atualizar agora</string>
+    <string name="wishlist_mark_bought">Marcar como comprado</string>
+    <string name="wishlist_give_up">Desisti</string>
+    <string name="wishlist_offline_reason">Sem ligação ao servidor</string>
+    <string name="wishlist_history_title">Histórico de preços</string>
+    <string name="wishlist_history_min">Mínimo dos 90 dias: %1$s</string>
+    <string name="wishlist_history_offline">O histórico precisa de ligação ao servidor</string>
+    <string name="wishlist_history_description">Preço mais baixo de %1$s a %2$s, mínimo de %3$s</string>
+    <string name="wishlist_target_label">Preço-alvo</string>
+    <string name="wishlist_target_none">Sem preço-alvo</string>
+    <string name="wishlist_target_remove">Tirar preço-alvo</string>
+    <string name="wishlist_manual_price_title">Preço na %1$s</string>
+    <string name="wishlist_manual_price_label">Preço</string>
+    <string name="wishlist_notes_label">Notas</string>
+    <string name="wishlist_notes_none">Sem notas</string>
+    <plurals name="wishlist_tip_weeks">
+        <item quantity="one">Ao teu ritmo de poupança, juntas isto em %1$d semana</item>
+        <item quantity="other">Ao teu ritmo de poupança, juntas isto em %1$d semanas</item>
+    </plurals>
+    <string name="wishlist_tip_visits">≈ %1$s × o teu gasto médio numa ida a %2$s</string>
+    <string name="wishlist_purchase_linked">Comprado: %1$s a %2$s</string>
 </resources>

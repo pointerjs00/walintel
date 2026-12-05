@@ -401,4 +401,33 @@ class StatementImporterTest {
         assertEquals("EMPRESA FICTICIA", stored.counterparty)
         assertNull(stored.personId)
     }
+
+    @Test
+    fun aNewDebitOfAProductBoughtRecentlyIsLinkedToIt() = runTest {
+        val day = 86_400_000L
+        db.wishlistDao().replaceAll(
+            listOf(pt.walintel.data.db.WishListEntity(1, "Computador", "favorite", 0, 0)),
+            listOf(
+                pt.walintel.data.db.WishProductEntity(
+                    1, 1, "Teclado Exemplo K1", null, null, null, null, null, 0, null,
+                    pt.walintel.core.wishlist.ProductStatus.BOUGHT, now.toEpochMilli() - 2 * day, now.toEpochMilli() - 9 * day,
+                    pt.walintel.core.wishlist.DiscoveryState.DONE,
+                ),
+            ),
+            listOf(
+                pt.walintel.data.db.WishOfferEntity(
+                    1, 1, "https://www.loja-exemplo.pt/p/1", "Loja Exemplo", 9_800, null, null, "EUR", true, null,
+                    pt.walintel.core.wishlist.OfferState.CONFIRMED, pt.walintel.core.wishlist.OfferSource.ORIGIN,
+                    pt.walintel.core.wishlist.ReadMode.HTTP, 1, 1, null,
+                ),
+            ),
+        )
+        assertTrue(db.wishlistDao().purchaseLinks().isEmpty())
+
+        importer.import(file(line("30/11/2026", "COMPRA LOJA EXEMPLO 123456/01", "-98,00 €", "1.102,00 €")), "extrato.xlsx")
+
+        val link = db.wishlistDao().purchaseLinks().single()
+        assertEquals(1L, link.productId)
+        assertEquals(-9_800L, db.transactionDao().get(link.transactionId)!!.amountCents)
+    }
 }

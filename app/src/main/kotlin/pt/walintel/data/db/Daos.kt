@@ -364,3 +364,79 @@ interface DismissedTipDao {
     @Query("DELETE FROM dismissed_tips WHERE `key` != :kept")
     suspend fun deleteAllExcept(kept: String)
 }
+
+@Dao
+interface WishlistDao {
+    @Query("SELECT * FROM wish_lists ORDER BY position, id")
+    fun observeLists(): Flow<List<WishListEntity>>
+
+    @Query("SELECT * FROM wish_products ORDER BY id")
+    fun observeProducts(): Flow<List<WishProductEntity>>
+
+    @Query("SELECT * FROM wish_offers ORDER BY id")
+    fun observeOffers(): Flow<List<WishOfferEntity>>
+
+    @Query("SELECT * FROM wish_products WHERE listId = :listId ORDER BY priority DESC, id")
+    fun observeProductsOf(listId: Long): Flow<List<WishProductEntity>>
+
+    @Query("SELECT * FROM wish_products WHERE id = :id")
+    fun observeProduct(id: Long): Flow<WishProductEntity?>
+
+    @Query("SELECT * FROM wish_offers WHERE productId = :productId ORDER BY id")
+    fun observeOffersOf(productId: Long): Flow<List<WishOfferEntity>>
+
+    @Query("SELECT * FROM wish_purchase_links")
+    fun observePurchaseLinks(): Flow<List<PurchaseLinkEntity>>
+
+    @Query("SELECT * FROM wish_purchase_links")
+    suspend fun purchaseLinks(): List<PurchaseLinkEntity>
+
+    @Query("SELECT * FROM wish_products WHERE status = 'BOUGHT'")
+    suspend fun boughtProducts(): List<WishProductEntity>
+
+    @Query("SELECT * FROM wish_offers WHERE productId = :productId ORDER BY id")
+    suspend fun offersOf(productId: Long): List<WishOfferEntity>
+
+    @Upsert
+    suspend fun upsertPurchaseLink(link: PurchaseLinkEntity)
+
+    @Query("DELETE FROM wish_purchase_links WHERE productId = :productId")
+    suspend fun deletePurchaseLink(productId: Long)
+
+    @Query("DELETE FROM wish_lists")
+    suspend fun clearLists()
+
+    @Query("DELETE FROM wish_products")
+    suspend fun clearProducts()
+
+    @Query("DELETE FROM wish_offers")
+    suspend fun clearOffers()
+
+    @Insert
+    suspend fun insertLists(lists: List<WishListEntity>)
+
+    @Insert
+    suspend fun insertProducts(products: List<WishProductEntity>)
+
+    @Insert
+    suspend fun insertOffers(offers: List<WishOfferEntity>)
+
+    /** Links of products the server no longer has. */
+    @Query("DELETE FROM wish_purchase_links WHERE productId NOT IN (SELECT id FROM wish_products)")
+    suspend fun deleteOrphanPurchaseLinks()
+
+    /**
+     * Makes the copy equal to what the server sent, in one transaction. The purchase links of
+     * products that continue are left alone; those of vanished products go.
+     */
+    @Transaction
+    suspend fun replaceAll(lists: List<WishListEntity>, products: List<WishProductEntity>, offers: List<WishOfferEntity>) {
+        clearOffers()
+        clearProducts()
+        clearLists()
+        insertLists(lists)
+        insertProducts(products)
+        insertOffers(offers)
+        deleteOrphanPurchaseLinks()
+    }
+}

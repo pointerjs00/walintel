@@ -13,6 +13,14 @@ import pt.walintel.core.rules.RuleField
 import pt.walintel.core.rules.RuleOrigin
 import pt.walintel.core.statement.Account
 import pt.walintel.core.statement.TransactionKind
+import pt.walintel.core.wishlist.DiscoveryState
+import pt.walintel.core.wishlist.ListDto
+import pt.walintel.core.wishlist.OfferDto
+import pt.walintel.core.wishlist.OfferSource
+import pt.walintel.core.wishlist.OfferState
+import pt.walintel.core.wishlist.ProductDto
+import pt.walintel.core.wishlist.ProductStatus
+import pt.walintel.core.wishlist.ReadMode
 import java.time.LocalDate
 
 // Enums are stored by name (Room's default); LocalDate as epochDay (see Converters).
@@ -224,4 +232,87 @@ data class RuleWithCategory(
     @Embedded val rule: RuleEntity,
     @Relation(parentColumn = "categoryId", entityColumn = "id")
     val category: CategoryEntity,
+)
+
+// ---------- Wishlist (a copy of what the user's server holds; see pt.walintel.core.wishlist) ----------
+
+@Entity(tableName = "wish_lists")
+data class WishListEntity(
+    @PrimaryKey val id: Long,
+    val name: String,
+    val icon: String,
+    val color: Int,
+    val position: Int,
+)
+
+@Entity(tableName = "wish_products", indices = [Index("listId")])
+data class WishProductEntity(
+    @PrimaryKey val id: Long,
+    val listId: Long,
+    val name: String,
+    val brand: String?,
+    val ean: String?,
+    val mpn: String?,
+    val imageUrl: String?,
+    val notes: String?,
+    val priority: Int,
+    val targetPriceCents: Long?,
+    val status: ProductStatus,
+    val statusChangedAt: Long,
+    val createdAt: Long,
+    val discovery: DiscoveryState,
+)
+
+@Entity(tableName = "wish_offers", indices = [Index("productId")])
+data class WishOfferEntity(
+    @PrimaryKey val id: Long,
+    val productId: Long,
+    val url: String,
+    val store: String,
+    val priceCents: Long?,
+    val previousPriceCents: Long?,
+    val shippingCents: Long?,
+    val currency: String,
+    val available: Boolean?,
+    val variant: String?,
+    val state: OfferState,
+    val source: OfferSource,
+    val mode: ReadMode,
+    val lastReadAt: Long?,
+    val lastSuccessAt: Long?,
+    val lastError: String?,
+    val priceChangedAt: Long? = null,
+)
+
+/**
+ * The movement the user marked as the purchase of a wishlist product. Lives only on the phone
+ * (financial data never goes to the server); deleting the movement deletes the link.
+ */
+@Entity(
+    tableName = "wish_purchase_links",
+    foreignKeys = [
+        ForeignKey(
+            entity = TransactionEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["transactionId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("transactionId")],
+)
+data class PurchaseLinkEntity(
+    @PrimaryKey val productId: Long,
+    val transactionId: Long,
+)
+
+fun ListDto.toEntity() = WishListEntity(id, name, icon, color, position)
+
+fun ProductDto.toEntity() = WishProductEntity(
+    id, listId, name, brand, ean, mpn, imageUrl, notes, priority, targetPriceCents, status,
+    statusChangedAt, createdAt, discovery,
+)
+
+fun OfferDto.toEntity() = WishOfferEntity(
+    id, productId, url, store, priceCents, previousPriceCents, shippingCents, currency, available,
+    variant, state, source, mode, lastReadAt, lastSuccessAt, lastError, priceChangedAt,
 )

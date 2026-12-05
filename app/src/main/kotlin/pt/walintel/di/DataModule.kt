@@ -28,8 +28,13 @@ import pt.walintel.data.db.DismissedTipDao
 import pt.walintel.data.db.RecurringStateDao
 import pt.walintel.data.db.RefundLinkDao
 import pt.walintel.data.db.WalIntelDatabase
+import okhttp3.OkHttpClient
+import pt.walintel.data.db.WishlistDao
 import pt.walintel.importing.Importer
 import pt.walintel.importing.StatementImporter
+import pt.walintel.wishlist.WishlistApi
+import pt.walintel.wishlist.WishlistJson
+import java.util.concurrent.TimeUnit
 import javax.inject.Qualifier
 import javax.inject.Singleton
 
@@ -61,6 +66,20 @@ object DataModule {
 
     @Provides
     fun dismissedTipDao(db: WalIntelDatabase): DismissedTipDao = db.dismissedTipDao()
+
+    @Provides
+    fun wishlistDao(db: WalIntelDatabase): WishlistDao = db.wishlistDao()
+
+    /** Its own client (10 s to connect: the server may be asleep behind Tailscale), sharing the app's pool. */
+    @Provides
+    @Singleton
+    fun wishlistApi(client: OkHttpClient): WishlistApi = WishlistApi(
+        client.newBuilder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build(),
+        WishlistJson,
+    )
 
     @Provides
     @Singleton

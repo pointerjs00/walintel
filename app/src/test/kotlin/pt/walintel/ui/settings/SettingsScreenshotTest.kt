@@ -26,6 +26,7 @@ import pt.walintel.ui.navigation.RulesRoute
 import pt.walintel.ui.navigation.SettingsRoute
 import pt.walintel.ui.navigation.SettingsScreens
 import pt.walintel.ui.navigation.WalIntelRoot
+import pt.walintel.ui.navigation.WishlistServerRoute
 import pt.walintel.ui.theme.ThemeMode
 
 /**
@@ -111,6 +112,12 @@ class SettingsScreenshotTest {
 
     @Test
     fun importsDark() = capture(ThemeMode.DARK, "imports_list_dark", SettingsRoute, ImportsRoute)
+
+    @Test
+    fun wishlistServerDark() = capture(ThemeMode.DARK, "wishlist_server_dark", SettingsRoute, WishlistServerRoute())
+
+    @Test
+    fun wishlistServerLight() = capture(ThemeMode.LIGHT, "wishlist_server_light", SettingsRoute, WishlistServerRoute())
 
     private fun capture(
         mode: ThemeMode,

@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,6 +33,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import pt.walintel.data.SettingsRepository
 import pt.walintel.platform.IncomingFiles
+import pt.walintel.platform.IncomingLink
+import pt.walintel.platform.IncomingLinks
+import pt.walintel.platform.toIncomingLink
 import pt.walintel.recap.takeRecapMonth
 import pt.walintel.security.AppLock
 import pt.walintel.security.DeviceLock
@@ -50,6 +55,8 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject lateinit var incomingFiles: IncomingFiles
+
+    @Inject lateinit var incomingLinks: IncomingLinks
 
     @Inject lateinit var settings: SettingsRepository
 
@@ -128,14 +135,19 @@ class MainActivity : ComponentActivity() {
             val authenticate = rememberLockPrompt(appLock) { result -> lockError = result.message }
             WalIntelTheme(mode) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    // While locked the app is not composed: a file received or a recap asked for
-                    // waits for it (the import flow and the recap request live inside).
+                    // While locked the app is not composed: a file received, a recap asked for or a
+                    // wishlist link waits for it (the import flow, the recap request and the link live inside).
                     LockGate(lockState, promptKey, onAuthenticate = authenticate, error = lockError) {
+                        val waiting by incomingLinks.links.collectAsStateWithLifecycle()
+                        var link by remember { mutableStateOf<IncomingLink?>(null) }
+                        LaunchedEffect(waiting) { if (waiting != null) incomingLinks.take()?.let { link = it } }
                         WalIntelRoot(
                             mode,
                             importFlow = { onClassify -> ImportFlow(incomingFiles, onClassify) },
                             recapRequest = recapRequest,
                             onRecapOpened = { recapRequest = null },
+                            incomingLink = link,
+                            onIncomingLinkHandled = { link = null },
                             updateFlow = { UpdateFlow() },
                         )
                     }
@@ -165,6 +177,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncoming(intent: Intent?) {
+        intent?.toIncomingLink()?.let(incomingLinks::offer)
         val uri = intent?.incomingUri() ?: return
         incomingFiles.receive(contentResolver, uri)
     }
@@ -173,7 +186,8 @@ class MainActivity : ComponentActivity() {
 private const val PENDING_RECAP = "pendingRecap"
 
 private fun Intent.incomingUri(): Uri? = when (action) {
-    Intent.ACTION_VIEW -> data
+    // The pairing link (walintel://) is not a file: IncomingLinks takes it.
+    Intent.ACTION_VIEW -> data?.takeIf { it.scheme != "walintel" }
     Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java)
     else -> null
 }

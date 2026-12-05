@@ -1,0 +1,109 @@
+package pt.walintel.ui.wishlist
+
+import android.app.Application
+import androidx.lifecycle.ViewModelStore
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import pt.walintel.data.ServerConfig
+import pt.walintel.data.TestClock
+import pt.walintel.data.TestDatabase
+import pt.walintel.data.closeAfterViewModels
+import pt.walintel.data.db.WalIntelDatabase
+import pt.walintel.data.db.WishListEntity
+import pt.walintel.data.own
+import pt.walintel.update.memorySettings
+import pt.walintel.wishlist.WishlistApi
+import pt.walintel.wishlist.WishlistRepository
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** What the add flow sends to the server, in order. */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class WishlistViewModelTest {
+    private val server = MockWebServer()
+    private val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private val bodies = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private lateinit var db: WalIntelDatabase
+    private val store = ViewModelStore()
+    private val token = "codigo-de-teste"
+
+    private fun json(code: Int, body: String) =
+        MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(body)
+
+    @Before
+    fun setUp() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requests += "${request.method} ${request.path}"
+                bodies += request.body.readUtf8()
+                return when ("${request.method} ${request.path}") {
+                    "POST /api/v1/lists" -> json(201, """{"id":7,"name":"Wishlist","icon":"favorite","color":1,"position":0}""")
+                    "POST /api/v1/products" -> json(
+                        202,
+                        """{"id":9,"listId":7,"name":"Teclado Exemplo K1","brand":null,"ean":null,"mpn":null,"imageUrl":null,
+                        "notes":null,"priority":0,"targetPriceCents":null,"status":"WANT","statusChangedAt":1,"createdAt":1,"discovery":"RUNNING"}""",
+                    )
+                    "GET /api/v1/wishlist" -> json(200, """{"lists":[],"products":[],"offers":[]}""")
+                    else -> json(404, """{"error":"não existe"}""")
+                }
+            }
+        }
+        server.start()
+        db = TestDatabase.create()
+    }
+
+    @After
+    fun tearDown() {
+        closeAfterViewModels(db, store)
+        server.shutdown()
+    }
+
+    private fun viewModel(): WishlistViewModel {
+        val settings = memorySettings()
+        runBlocking { settings.setWishlistServer(ServerConfig(server.url("/").toString().trimEnd('/'), token)) }
+        val repository = WishlistRepository(WishlistApi(OkHttpClient()), db.wishlistDao(), settings, TestClock)
+        return store.own(WishlistViewModel(repository, TestClock))
+    }
+
+    @Test
+    fun addingWithNoListMakesTheFirstOneThenAddsTheLinkToIt() {
+        val result = runBlocking { viewModel().addProduct(null, "https://loja-exemplo.pt/p/1") }
+        assertTrue(result.isSuccess)
+        val writes = requests.filter { it.startsWith("POST") }
+        assertEquals(listOf("POST /api/v1/lists", "POST /api/v1/products"), writes)
+        val list = bodies[requests.indexOf("POST /api/v1/lists")]
+        assertTrue(list.contains("\"name\":\"Wishlist\"") && list.contains("\"icon\":\"favorite\""), list)
+        val product = bodies[requests.indexOf("POST /api/v1/products")]
+        assertTrue(product.contains("\"listId\":7") && product.contains("https://loja-exemplo.pt/p/1"), product)
+    }
+
+    @Test
+    fun aRetryReusesTheWishlistListAFailedAttemptMade() {
+        // The list exists in the copy (made by an earlier attempt whose add failed).
+        runBlocking {
+            db.wishlistDao().replaceAll(listOf(WishListEntity(7, "Wishlist", "favorite", 1, 0)), emptyList(), emptyList())
+        }
+        val result = runBlocking { viewModel().addProduct(null, "https://loja-exemplo.pt/p/1") }
+        assertTrue(result.isSuccess)
+        assertEquals(listOf("POST /api/v1/products"), requests.filter { it.startsWith("POST") })
+        val product = bodies[requests.indexOf("POST /api/v1/products")]
+        assertTrue(product.contains("\"listId\":7"), product)
+    }
+
+    @Test
+    fun addingToAListMakesNoNewList() {
+        runBlocking { viewModel().addProduct(3, "https://loja-exemplo.pt/p/1") }
+        assertEquals(listOf("POST /api/v1/products"), requests.filter { it.startsWith("POST") })
+    }
+}

@@ -19,6 +19,7 @@ import pt.walintel.ui.navigation.CategoriesRoute
 import pt.walintel.ui.navigation.ImportsRoute
 import pt.walintel.ui.navigation.RulesRoute
 import pt.walintel.ui.navigation.SettingsScreens
+import pt.walintel.ui.navigation.WishlistServerRoute
 import pt.walintel.ui.recap.RecapSwitchRow
 import pt.walintel.ui.rules.RuleRow
 import pt.walintel.ui.rules.RulesScreen
@@ -91,12 +92,25 @@ internal val SampleImports: List<ImportRow> = listOf(
     ImportRow(1, "extrato_outubro.xlsx", LocalDate.of(2026, 11, 2), added = 1, duplicates = 0),
 )
 
+/** «Servidor da wishlist» with a saved server, 7 days of reads and one store failing since 3 Dec. */
+internal fun connectedServerState() = WishlistServerUiState(
+    url = "https://walintel.exemplo.ts.net",
+    token = "codigo-de-teste",
+    configured = true,
+    status = ServerStatus.Connected("0.6.0"),
+    health = listOf(
+        StoreHealthRow("PCDiga", ok = 41, reads = 42, failingSince = null),
+        StoreHealthRow("Loja Exemplo", ok = 12, reads = 28, failingSince = LocalDate.of(2026, 12, 3)),
+    ),
+)
+
 /** Definições and its screens with fixed states, for tests without Hilt. */
 internal fun staticSettingsScreens(
     settings: SettingsUiState = SettingsUiState(themeMode = ThemeMode.DARK, importCount = SampleImports.size),
     categories: CategoriesUiState = categoriesState(),
     rules: RulesUiState = RulesUiState(SampleRuleRows, DefaultCategoryEntities, loaded = true),
     imports: ImportsUiState = ImportsUiState(SampleImports, loaded = true),
+    wishlistServer: WishlistServerUiState = connectedServerState(),
     onThemeMode: (ThemeMode) -> Unit = {},
     onCheckUpdates: () -> Unit = {},
     recapSwitch: @Composable () -> Unit = { RecapSwitchRow(checked = true, onCheckedChange = {}) },
@@ -114,6 +128,7 @@ internal fun staticSettingsScreens(
             onOpenCategories = { open(CategoriesRoute) },
             onOpenRules = { open(RulesRoute()) },
             onOpenImports = { open(ImportsRoute) },
+            onOpenWishlistServer = { open(WishlistServerRoute()) },
             onCheckUpdates = onCheckUpdates,
             recapSwitch = recapSwitch,
             appLockSwitch = appLockSwitch,
@@ -130,4 +145,7 @@ internal fun staticSettingsScreens(
         RulesScreen(rules, padding, onBack, onSave = {}, onDelete = {}, editRuleId = editRuleId)
     },
     imports = { padding, onBack -> ImportsScreen(imports, padding, onBack) },
+    wishlistServer = { padding, _, _, onBack ->
+        WishlistServerScreen(wishlistServer, padding, onBack, onUrl = {}, onToken = {}, onTest = {}, onDisconnect = {})
+    },
 )

@@ -21,4 +21,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "WalIntel"
-include(":core", ":app")
+include(":core", ":server", ":app")

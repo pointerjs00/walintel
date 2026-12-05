@@ -29,6 +29,9 @@ import javax.inject.Singleton
  */
 data class RecapStatus(val enabled: Boolean, val lastMonth: YearMonth?)
 
+/** The user's own wishlist server: its address (https, over Tailscale) and its access code. Never logged. */
+data class ServerConfig(val url: String, val token: String)
+
 @Singleton
 class SettingsRepository @Inject constructor(private val dataStore: DataStore<Preferences>) : SeedMarker {
     /**
@@ -155,7 +158,44 @@ class SettingsRepository @Inject constructor(private val dataStore: DataStore<Pr
         dataStore.edit { it[ADDED_DEFAULTS] = it[ADDED_DEFAULTS].orEmpty() + key }
     }
 
+    /** The wishlist server, or null while the address or the code is missing. */
+    val wishlistServer: Flow<ServerConfig?> = prefs.map { prefs ->
+        val url = prefs[WISHLIST_URL]
+        val token = prefs[WISHLIST_TOKEN]
+        if (url.isNullOrBlank() || token.isNullOrBlank()) null else ServerConfig(url, token)
+    }.distinctUntilChanged()
+
+    suspend fun setWishlistServer(config: ServerConfig?) {
+        dataStore.edit {
+            if (config == null) {
+                it.remove(WISHLIST_URL)
+                it.remove(WISHLIST_TOKEN)
+            } else {
+                it[WISHLIST_URL] = config.url
+                it[WISHLIST_TOKEN] = config.token
+            }
+        }
+    }
+
+    /** The id of the last server event handled, or null if none yet. */
+    val wishlistEventCursor: Flow<Long?> = prefs.map { it[WISHLIST_EVENT_CURSOR] }.distinctUntilChanged()
+
+    suspend fun setWishlistEventCursor(cursor: Long?) {
+        dataStore.edit { if (cursor == null) it.remove(WISHLIST_EVENT_CURSOR) else it[WISHLIST_EVENT_CURSOR] = cursor }
+    }
+
+    /** Epoch millis of the last successful wishlist sync, or null. */
+    val wishlistSyncedAt: Flow<Long?> = prefs.map { it[WISHLIST_SYNCED_AT] }.distinctUntilChanged()
+
+    suspend fun setWishlistSyncedAt(epochMillis: Long?) {
+        dataStore.edit { if (epochMillis == null) it.remove(WISHLIST_SYNCED_AT) else it[WISHLIST_SYNCED_AT] = epochMillis }
+    }
+
     private companion object {
+        val WISHLIST_URL = stringPreferencesKey("wishlist_url")
+        val WISHLIST_TOKEN = stringPreferencesKey("wishlist_token")
+        val WISHLIST_EVENT_CURSOR = longPreferencesKey("wishlist_event_cursor")
+        val WISHLIST_SYNCED_AT = longPreferencesKey("wishlist_synced_at")
         const val FIRST_RETRY_DELAY_MS = 500L
         const val MAX_RETRY_DELAY_MS = 30_000L
         val THEME_MODE = stringPreferencesKey("theme_mode")

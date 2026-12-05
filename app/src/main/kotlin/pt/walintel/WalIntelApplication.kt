@@ -14,6 +14,7 @@ import pt.walintel.data.DatabaseSeeder
 import pt.walintel.di.ApplicationScope
 import pt.walintel.recap.RecapScheduler
 import pt.walintel.security.AppLock
+import pt.walintel.wishlist.WishlistScheduler
 import javax.inject.Inject
 
 /**
@@ -27,6 +28,8 @@ class WalIntelApplication : Application(), Configuration.Provider {
     @Inject lateinit var seeder: DatabaseSeeder
 
     @Inject lateinit var recapScheduler: RecapScheduler
+
+    @Inject lateinit var wishlistScheduler: WishlistScheduler
 
     @Inject lateinit var workerFactory: HiltWorkerFactory
 
@@ -49,10 +52,15 @@ class WalIntelApplication : Application(), Configuration.Provider {
         super.onCreate()
         appScope.launch { seeder.seedIfEmpty() }
         appScope.launch { recapScheduler.sync() }
+        appScope.launch { wishlistScheduler.schedule() }
         // The lock follows the process (not an activity), so a rotation never counts as leaving.
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : DefaultLifecycleObserver {
-                override fun onStart(owner: LifecycleOwner) = appLock.get().onForeground()
+                override fun onStart(owner: LifecycleOwner) {
+                    appLock.get().onForeground()
+                    // A fresh look at the wishlist each time the app comes forward; the UI never waits for it.
+                    appScope.launch { wishlistScheduler.syncNow() }
+                }
 
                 override fun onStop(owner: LifecycleOwner) = appLock.get().onBackground()
             },

@@ -274,7 +274,7 @@ private fun BudgetRow(budgetCents: Long?, onClick: () -> Unit) {
     }
 }
 
-private fun LazyGridScope.full(key: String, content: @Composable () -> Unit) =
+internal fun LazyGridScope.full(key: String, content: @Composable () -> Unit) =
     item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
 
 internal val CategoryType.label: Int
@@ -291,13 +291,13 @@ private val NameError.message: Int
     }
 
 @Composable
-private fun Label(text: String, modifier: Modifier = Modifier) {
+internal fun Label(text: String, modifier: Modifier = Modifier) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
 }
 
 /** The 12 colours in two rows of six. */
 @Composable
-private fun ColorPalette(palette: List<Color>, selected: Int, onPick: (Int) -> Unit) {
+internal fun ColorPalette(palette: List<Color>, selected: Int, onPick: (Int) -> Unit) {
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         palette.indices.chunked(6).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -363,7 +363,7 @@ private val IconNames: Map<String, Int> = mapOf(
 )
 
 @Composable
-private fun IconCell(name: String, selected: Boolean, color: Color, onPick: () -> Unit) {
+internal fun IconCell(name: String, selected: Boolean, color: Color, onPick: () -> Unit) {
     val description = iconName(name)
     Box(
         Modifier

@@ -50,6 +50,17 @@ import pt.walintel.ui.home.fullHomeState
 import pt.walintel.ui.navigation.AnalysisRoute
 import pt.walintel.ui.navigation.RecapRoute
 import pt.walintel.ui.navigation.TransactionsRoute
+import pt.walintel.data.ServerConfig
+import pt.walintel.platform.IncomingLink
+import pt.walintel.ui.navigation.WishlistListRoute
+import pt.walintel.ui.navigation.WishlistProductRoute
+import pt.walintel.ui.navigation.WishlistRoute
+import pt.walintel.ui.navigation.WishlistServerRoute
+import pt.walintel.ui.wishlist.NoServer
+import pt.walintel.ui.wishlist.SampleWishlist
+import pt.walintel.ui.wishlist.staticWishlist
+import pt.walintel.ui.wishlist.staticWishlistList
+import pt.walintel.ui.wishlist.staticWishlistProduct
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.test.assertEquals
@@ -445,6 +456,153 @@ class NavigationTest {
     }
 
     /** The Movimentos screen's own title (the bar's tab has the same text, but is selectable). */
+    private fun startWishlist(
+        vararg route: NavKey,
+        link: IncomingLink? = null,
+        onLinkHandled: () -> Unit = {},
+        state: pt.walintel.ui.wishlist.WishlistUiState = SampleWishlist,
+        onBackStack: (NavBackStack<NavKey>) -> Unit = {},
+    ) = compose.setContent {
+        val backStack = rememberNavBackStack(HomeRoute, *route)
+        onBackStack(backStack)
+        WalIntelRoot(
+            backStack = backStack,
+            home = staticHome(),
+            wishlist = staticWishlist(state),
+            wishlistList = staticWishlistList(state),
+            wishlistProduct = staticWishlistProduct(),
+            settingsScreens = staticSettingsScreens(),
+            incomingLink = link,
+            onIncomingLinkHandled = onLinkHandled,
+        )
+    }
+
+    @Test
+    fun theBarHasFourTabsAndWishlistCanBeSelected() {
+        startWishlist()
+        for (label in listOf("Início", "Movimentos", "Análise", "Wishlist")) tab(label).assertIsDisplayed()
+        tab("Wishlist").assertIsNotSelected()
+        tab("Wishlist").performClick()
+        compose.waitForIdle()
+        tab("Wishlist").assertIsSelected()
+        tab("Início").assertIsNotSelected()
+        compose.onNodeWithText("2 produtos · 189,98 €").assertIsDisplayed()
+    }
+
+    @Test
+    fun anOpenListOrProductKeepsWishlistSelected() {
+        startWishlist(WishlistRoute, WishlistListRoute(1))
+        tab("Wishlist").assertIsSelected()
+        compose.onNodeWithText("Teclado Exemplo K1").assertIsDisplayed()
+    }
+
+    @Test
+    fun anOpenProductKeepsWishlistSelected() {
+        startWishlist(WishlistRoute, WishlistProductRoute(1))
+        tab("Wishlist").assertIsSelected()
+        tab("Início").assertIsNotSelected()
+    }
+
+    @Test
+    fun theWishlistTabGoesBackToTheListsFromAListAndTheListOpensFromACard() {
+        lateinit var backStack: NavBackStack<NavKey>
+        startWishlist(WishlistRoute) { backStack = it }
+        compose.onNodeWithText("Computador").performClick()
+        compose.waitForIdle()
+        assertEquals(WishlistListRoute(1), backStack.last())
+        compose.onNodeWithText("Teclado Exemplo K1").performClick()
+        compose.waitForIdle()
+        assertEquals(WishlistProductRoute(1), backStack.last())
+
+        tab("Wishlist").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(HomeRoute, WishlistRoute), backStack.toList())
+    }
+
+    @Test
+    fun withoutAServerTheButtonOpensTheServerSettings() {
+        lateinit var backStack: NavBackStack<NavKey>
+        startWishlist(WishlistRoute, state = NoServer) { backStack = it }
+        compose.onNodeWithText("Definições do servidor").performClick()
+        compose.waitForIdle()
+        assertEquals(WishlistServerRoute(), backStack.last())
+    }
+
+    @Test
+    fun aSharedLinkOpensTheWishlistWithTheAddSheetOnIt() {
+        lateinit var backStack: NavBackStack<NavKey>
+        var handled = 0
+        startWishlist(link = IncomingLink.SharedUrl("https://loja-exemplo.pt/p/1"), onLinkHandled = { handled++ }) { backStack = it }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Adicionar produto")).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(listOf(HomeRoute, WishlistRoute), backStack.toList())
+        assertEquals(1, handled)
+        tab("Wishlist").assertIsSelected()
+    }
+
+    @Test
+    fun aSharedLinkWithoutAServerOpensTheSetupStateInstead() {
+        startWishlist(link = IncomingLink.SharedUrl("https://loja-exemplo.pt/p/1"), state = NoServer)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Configura o servidor da wishlist")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Adicionar produto").assertDoesNotExist()
+    }
+
+    @Test
+    fun aPairingLinkOpensTheServerSettingsFilledIn() {
+        lateinit var backStack: NavBackStack<NavKey>
+        var handled = 0
+        startWishlist(
+            link = IncomingLink.Pairing(ServerConfig("https://pi.exemplo.ts.net", "abc123")),
+            onLinkHandled = { handled++ },
+        ) { backStack = it }
+        compose.waitForIdle()
+        assertEquals(WishlistServerRoute("https://pi.exemplo.ts.net", "abc123"), backStack.last())
+        assertEquals(1, handled)
+    }
+
+    @Test
+    fun aNotificationOpensItsProductOverTheWishlistTab() {
+        lateinit var backStack: NavBackStack<NavKey>
+        startWishlist(link = IncomingLink.Product(5)) { backStack = it }
+        compose.waitForIdle()
+        assertEquals(listOf(HomeRoute, WishlistRoute, WishlistProductRoute(5)), backStack.toList())
+        tab("Wishlist").assertIsSelected()
+    }
+
+    @Test
+    fun anInvalidPairingLinkSaysSo() {
+        lateinit var backStack: NavBackStack<NavKey>
+        var handled = 0
+        // Like MainActivity: handling the link clears it, which changes the effect's key.
+        var link by mutableStateOf<IncomingLink?>(IncomingLink.InvalidPairing)
+        compose.setContent {
+            val stack = rememberNavBackStack(HomeRoute)
+            backStack = stack
+            WalIntelRoot(
+                backStack = stack,
+                home = staticHome(),
+                wishlist = staticWishlist(SampleWishlist),
+                wishlistList = staticWishlistList(SampleWishlist),
+                wishlistProduct = staticWishlistProduct(),
+                settingsScreens = staticSettingsScreens(),
+                incomingLink = link,
+                onIncomingLinkHandled = { handled++; link = null },
+            )
+        }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Ligação inválida")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Ligação inválida").assertIsDisplayed()
+        assertEquals(1, handled)
+        assertTrue(backStack.none { it is WishlistServerRoute })
+    }
+
+    @Test
+    fun theFailingStoreNotificationOpensTheServerSettings() {
+        lateinit var backStack: NavBackStack<NavKey>
+        startWishlist(link = IncomingLink.OpenServer) { backStack = it }
+        compose.waitForIdle()
+        assertEquals(WishlistServerRoute(), backStack.last())
+    }
+
     private fun transactionsTitle() = compose.onNode(hasText("Movimentos") and !isSelectable())
 
     /** A tab of the bottom bar: its label is in the item, which is selectable. */

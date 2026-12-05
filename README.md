@@ -12,15 +12,17 @@ ainda faltam 13 dias».
 
 Três princípios guiam a app:
 
-- **Os dados não saem do telemóvel.** Não tem servidor, conta, sincronização nem ligação ao banco.
-  Só sai o que exportares tu.
+- **Os dados financeiros não saem do telemóvel.** O extrato, as categorias e os saldos nunca
+  são enviados para lado nenhum e não há conta, sincronização nem ligação ao banco. Só a
+  wishlist usa um servidor opcional, teu (um Raspberry Pi com Tailscale), que só vê os links e
+  os preços dos produtos. Ver [`server/deploy/README.md`](server/deploy/README.md).
 - **Os números têm de estar certos.** Nada se conta duas vezes. Um reembolso não é rendimento, e
   uma compra paga por outra pessoa não é um gasto teu. Uma estatística errada estraga a confiança
   na app toda.
 - **Pouco trabalho manual.** A app aprende as regras de categorização à medida que usas, para não
   teres de classificar tudo todos os meses.
 
-## O que faz hoje (0.3.0)
+## O que faz hoje (0.6.0)
 
 - **Importar:** lê o extrato da conta à ordem (`.xlsx`) e o do cartão refeição (`.xls`). Podes
   escolher o ficheiro na app ou usar «Abrir com» a partir de outra app. Os movimentos repetidos
@@ -37,17 +39,19 @@ Três princípios guiam a app:
 - **Reembolsos:** ligas uma entrada à despesa que reembolsa e só a tua parte conta como gasto.
 - **Acertos:** marcas compras (toda a compra ou só uma parte) como sendo de outra pessoa e as
   transferências dela como pagamentos. A app diz quanto cada pessoa te deve.
+- **Wishlist:** colas o link de um produto e a app mostra o nome, o preço, a imagem e o histórico
+  de preço, procura o mesmo produto noutras lojas e avisa quando o preço baixa. Diz quanto tempo
+  demoras a juntar o dinheiro e liga a compra ao movimento do extrato. Procura automaticamente na
+  Globaldata, PCComponentes, Worten, Rádio Popular e Amazon.es; podes colar links da PCDiga, da
+  FNAC e da Darty (estas duas bloqueiam a leitura automática, por isso o preço escreve-se à mão).
 - **Atualizações dentro da app:** cada versão nova chega ao telemóvel sem passar por uma loja.
 
 ## Para onde vai
 
 1. **Bloqueio:** impressão digital, rosto ou PIN ao abrir a app e ao voltar a ela.
-2. **Wishlist:** colas o link de um produto e a app mostra o nome, o preço, a imagem e o histórico
-   de preço. Procura também o mesmo produto noutras lojas e avisa quando o preço baixa. Diz ainda
-   quanto tempo demoras a juntar o dinheiro ao teu ritmo de poupança.
-3. **Investimentos:** a carteira de ETFs ao lado das contas, com o património total, um plano de
+2. **Investimentos:** a carteira de ETFs ao lado das contas, com o património total, um plano de
    reforços mensais, uma alocação-alvo e os valores para o IRS.
-4. **Cópias de segurança cifradas** de tudo o que o Excel não recupera: categorias, regras,
+3. **Cópias de segurança cifradas** de tudo o que o Excel não recupera: categorias, regras,
    ligações e pessoas.
 
 ## Como é feita

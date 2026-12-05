@@ -71,3 +71,22 @@ data class RulesRoute(val editRuleId: Long? = null) : NavKey
 /** The import history, pushed from Definições. */
 @Serializable
 data object ImportsRoute : NavKey
+
+/**
+ * The wishlist server's settings, pushed from Definições. With [url] and [token] (the pairing
+ * link) the fields start filled; nothing is saved until «Testar ligação» passes.
+ */
+@Serializable
+data class WishlistServerRoute(val url: String? = null, val token: String? = null) : NavKey
+
+/** The wishlist's lists (the fourth tab). */
+@Serializable
+data object WishlistRoute : NavKey
+
+/** One list's products as a grid, pushed over [WishlistRoute]. The bar keeps showing Wishlist. */
+@Serializable
+data class WishlistListRoute(val listId: Long) : NavKey
+
+/** One product with its offers, pushed over a list (or from a notification). */
+@Serializable
+data class WishlistProductRoute(val productId: Long) : NavKey
